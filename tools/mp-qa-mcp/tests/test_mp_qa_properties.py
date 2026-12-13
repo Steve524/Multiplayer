@@ -254,6 +254,16 @@ class ProfileAndMcpServerTests(unittest.TestCase):
                 for js in join_steps:
                     self.assertEqual(js["args"]["steamId"], "76561198012345678")
                     self.assertNotIn("address", js["args"])
+                # Client peer is passive: never drives gameplay actions (read-only waits only).
+                for cs in res["data"]["clientSteps"]:
+                    self.assertIn(cs["tool"], ("mp_qa/join", "mp_qa/leave", "mp_qa/wait_until", "mp_qa/status"))
+
+    def test_steam_handoff_is_passive_and_launch_first(self) -> None:
+        res = peers.create_handoff_packet(commit="abc1234", host_steam_id="76561198012345678", scenario="colony_work_and_build")
+        self.assertTrue(res["ok"])
+        packet = res["data"]["packet"]
+        self.assertEqual(packet["role"], "passive_client_peer")
+        self.assertNotIn("preflight parityDigest matches host", packet["assertions"])
 
     def test_steam_handoff_rejects_non_numeric_steam_id(self) -> None:
         bad = peers.create_handoff_packet(commit="abc1234", host_steam_id="not-a-steam-id", parity_digest="a" * 64)

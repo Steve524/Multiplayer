@@ -9,7 +9,7 @@ Haven't installed the tools yet? Start with [`INSTALL.md`](INSTALL.md). For the 
 - **Solo smoke test (1 machine):**
   > Use `mp-qa` to build 1.7 and run the `solo_smoke` scenario, then report `stateDigest` and `Player.log` status.
 - **Two-machine real gameplay test (Host + Client):**
-  > Use `mp-qa` to run `colony_work_and_build` (or `combat_raid` / `two_player_async_caravan` / `save_rejoin_parity`) with my linked client machine `<client-env>`. Verify manifest parity before launching, send one single-shot handoff, compare peer `stateDigest`, check both `Player.log` files, and clean up the isolated profiles.
+  > Use `mp-qa` to run `colony_work_and_build` (or `combat_raid` / `two_player_async_caravan` / `save_rejoin_parity`) with my linked client machine `<client-env>`. Launch and connect over Steam first (only run preflight if joining fails), keep the client peer passive while you drive all gameplay on host, then compare peer `stateDigest`, check both `Player.log` files, and clean up the isolated profiles.
 - **Check why a join failed or desynced:**
   > Run `mp_qa_preflight` on both machines, compare them with `mp_qa_compare_manifests`, and scan both `Player.log` files with `mp_qa_analyze_logs`.
 
@@ -31,36 +31,33 @@ Every scenario drives **real native synced Multiplayer commands** (no mocked syn
    - Refuses automatically if `RimWorldWin64.exe` is running and locking DLLs.
 2. **Prepare isolated profile:** Call `mp_qa_profile(action="prepare", profileName="mp-qa-host")`.
    - Creates `%TEMP%\mp-qa-profiles\mp-qa-host` with a clean `ModsConfig.xml` (`brrainz.harmony`, `ludeon.rimworld`, `rwmt.multiplayer`, `brrainz.rimbridgeserver`). Your normal saves and mod list are never modified.
-3. **Preflight check:** Call `mp_qa_preflight(modsConfigPath="<profile>/Config/ModsConfig.xml")`.
-   - Confirms RimWorld version, DLL SHA-256 hashes, and warns on local+Workshop duplicates.
-4. **Launch & drive gameplay:**
+3. **Launch & drive gameplay:**
    - Start RimWorld with the `launchArgs` returned by `mp_qa_profile` (`RimWorldWin64.exe -savedatafolder=<profileDir>`, or a GABS profile configured with that launch arg), then attach GABS with `games_connect`.
    - Call `mp_qa_scenario(action="plan", name="solo_smoke")` to get the exact ordered `mp_qa/*` tool calls.
    - Execute each step via GABS `games_call_tool`. Calls like `mp_qa/quicktest`, `mp_qa/host`, and `mp_qa/wait_until` block inside RimWorld until ready.
-5. **Verify & clean up:**
+4. **Verify & clean up:**
    - Stop RimWorld, call `mp_qa_analyze_logs` (`clean: true` required), and remove the temp profile with `mp_qa_profile(action="cleanup", profileDir="<profileDir>")`.
 
 ## Walkthrough: Two-Machine QA (Host + Client)
 
-> **Channel split:** T3 Code / Tailscale is **only** for Step 1 (getting both machines on the same page) and Step 5 (reporting logs & digests). RimWorld connects directly through **Steam P2P** — never route gameplay over Tailscale, never open tunnels, and never copy binaries over Tailscale.
+> **Launch first, host drives:** Start RimWorld and connect over Steam first — do **not** block on `mp_qa_preflight` / `mp_qa_compare_manifests` before launching (only run them if the client fails to connect or desyncs). The host drives all gameplay; the client peer only launches, joins, sits idle, and reports back. RimWorld connects directly through **Steam P2P** — never route gameplay, tunnels, or binaries over Tailscale.
 
-1. **Sync up over T3 / Tailscale (same commit, build & mods):**
-   - Both host and client pull the same git commit and run `mp_qa_build` locally.
-   - Stage isolated profiles on both machines (`mp_qa_profile(action="prepare", ...)`) with the exact same `activeMods` list.
-   - Run `mp_qa_preflight(modsConfigPath="<profile>/Config/ModsConfig.xml")` on both machines and compare with `mp_qa_compare_manifests(host=..., client=...)`.
-   - Proceed only when `compatible: true` (matching `parityDigest`). If DLLs or mods mismatch, fix locally via `git pull` + `mp_qa_build` (or aligning local vs Workshop mods) — never transfer binaries over Tailscale.
-2. **Open RimWorld (with Steam running):**
+1. **Build & stage isolated profiles:**
+   - Pull the same git commit and run `mp_qa_build` locally if needed.
+   - Stage an isolated profile (`mp_qa_profile(action="prepare", ...)`).
+2. **Launch host RimWorld first (with Steam running):**
    - Launch host RimWorld with `-savedatafolder=<profileDir>` and attach GABS (`games_connect`).
-3. **Host & connect through Steam:**
+3. **Host & connect passive client through Steam:**
    - Run `mp_qa/quicktest` and `mp_qa/host(steam=true, autoAcceptSteam=true, waitReadyMs=20000)`.
    - Read the host's 64-bit Steam ID from `status.steamId`.
    - Call `mp_qa_scenario(action="plan", name="<scenario>", hostSteamId="<hostSteamId>")` (two-player scenarios default to `transport="steam"`).
-   - Call `mp_qa_handoff(action="create", commit="<sha>", hostSteamId="<hostSteamId>", scenario="<scenario>", parityDigest="<digest>")` and send the returned `delegatePrompt` in **one** delegate call to the client machine.
-   - The client launches RimWorld (with Steam running) and joins via `mp_qa/join(steamId="<hostSteamId>", waitPlayingMs=30000)`.
-4. **Run the QA scenario:**
-   - Host and client execute their `hostSteps` / `clientSteps` via `mp_qa/action` and `mp_qa/wait_until`, then capture final `mp_qa/status`.
-5. **Report over T3 / Tailscale & clean up:**
-   - Client leaves (`mp_qa/leave`), scans `Player.log` (`mp_qa_analyze_logs`), cleans up its profile, and returns **one** JSON report over T3/Tailscale.
+   - Call `mp_qa_handoff(action="create", commit="<sha>", hostSteamId="<hostSteamId>", scenario="<scenario>")` and send the returned `delegatePrompt` to the client machine.
+   - The client launches RimWorld (with Steam running), joins via `mp_qa/join(steamId="<hostSteamId>", waitPlayingMs=30000)`, and sits passively.
+   - **Only if joining fails:** run `mp_qa_preflight(modsConfigPath="<profile>/Config/ModsConfig.xml")` on both machines and compare with `mp_qa_compare_manifests(host=..., client=...)` to diagnose why.
+4. **Host drives the QA scenario:**
+   - Host executes all `hostSteps` via `mp_qa/action` and `mp_qa/wait_until`, then captures final `mp_qa/status`. The client peer never calls `mp_qa/action` or controls pawns.
+5. **Collect client report over T3 / Tailscale & clean up:**
+   - Client captures final `mp_qa/status`, leaves (`mp_qa/leave`), scans `Player.log` (`mp_qa_analyze_logs`), cleans up its profile, and returns its JSON report over T3/Tailscale.
    - Host validates the report with `mp_qa_handoff(action="validate", report=..., expectedCommit="<sha>")`, compares snapshots with `mp_qa_compare_peers` (`inSync: true`), runs `mp_qa_analyze_logs` on host `Player.log` (`clean: true`), cleans up its profile, and summarizes with [`templates/qa-report.md`](templates/qa-report.md).
 
 ## Custom Actions & Server-Wait Conditions

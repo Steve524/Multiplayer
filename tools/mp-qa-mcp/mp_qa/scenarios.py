@@ -244,5 +244,5 @@ def plan_scenario(
             "hostSteps": host_steps,
             "clientSteps": client_steps,
         },
-        "next": "Run hostSteps via GABS games_call_tool (and send clientSteps in one mp_qa_handoff if 2-player), then compare final status with mp_qa_compare_peers.",
+        "next": "Host drives all hostSteps via GABS games_call_tool. For 2-player scenarios, the client peer only launches, joins, waits passively via read-only mp_qa/wait_until, and returns mp_qa/status + logs; compare final status with mp_qa_compare_peers.",
     }

@@ -1,7 +1,8 @@
-"""Fast preflight & peer-parity manifest module.
+"""Diagnostic preflight & peer-parity manifest module.
 
-Detects mod-source mismatches (local vs Workshop), DLL hash drift, missing SDKs,
-and active RimWorld/GABS process locks before launching a test session.
+Inspects mod-source differences (local vs Workshop), DLL hashes, SDKs, and
+active RimWorld/GABS process locks. Run on demand to diagnose failed joins or
+desyncs rather than gating game launch.
 """
 
 from __future__ import annotations
@@ -291,9 +292,9 @@ def run_preflight(
             "warnings": warnings,
         },
         "next": (
-            "Pass this manifest to mp_qa_compare_manifests with the peer manifest before launching RimWorld."
+            "Diagnostic manifest ready. Compare with peer via mp_qa_compare_manifests if peers failed to connect or desynced."
             if not warnings
-            else "Resolve warnings before launching two-player QA."
+            else "Diagnostic manifest ready with warnings. Compare with peer via mp_qa_compare_manifests if join failed or desynced."
         ),
     }
 
@@ -365,8 +366,8 @@ def compare_manifests(host: dict[str, Any], client: dict[str, Any]) -> dict[str,
             "mismatches": mismatches,
         },
         "next": (
-            "Peers match; proceed to launch host and client."
+            "Peer manifests match."
             if compatible
-            else "Fix listed mismatches (sync mod sources/DLLs) before launching RimWorld."
+            else "Mismatches found; use these diffs to fix why the client could not connect or desynced."
         ),
     }
