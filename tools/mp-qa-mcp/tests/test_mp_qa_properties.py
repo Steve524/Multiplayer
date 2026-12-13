@@ -195,8 +195,7 @@ class ProfileAndMcpServerTests(unittest.TestCase):
                     "arguments": {
                         "action": "create",
                         "commit": "05d36c7",
-                        "hostAddress": "100.64.0.10",
-                        "port": 30502,
+                        "hostSteamId": "76561198012345678",
                         "scenario": "two_player_async_caravan",
                         "parityDigest": "f" * 64,
                         "clientRequestId": "req-1",
@@ -212,8 +211,7 @@ class ProfileAndMcpServerTests(unittest.TestCase):
                     "arguments": {
                         "action": "create",
                         "commit": "05d36c7",
-                        "hostAddress": "100.64.0.10",
-                        "port": 30502,
+                        "hostSteamId": "76561198012345678",
                         "scenario": "two_player_async_caravan",
                         "parityDigest": "f" * 64,
                         "clientRequestId": "req-1",
@@ -235,14 +233,32 @@ class ProfileAndMcpServerTests(unittest.TestCase):
             self.assertIn("annotations", t)
             self.assertIn("readOnlyHint", t["annotations"])
         # Idempotent replay on req-1.
-        self.assertNotIn("idempotentReplay", responses[4]["result"]["structuredContent"])
+        handoff_res = responses[4]["result"]["structuredContent"]
+        self.assertNotIn("idempotentReplay", handoff_res)
+        self.assertEqual(handoff_res["data"]["packet"]["transport"], "steam")
+        self.assertEqual(handoff_res["data"]["packet"]["hostSteamId"], "76561198012345678")
         self.assertTrue(responses[5]["result"]["structuredContent"].get("idempotentReplay"))
 
     def test_all_scenarios_plan_cleanly(self) -> None:
-        for name in scenarios.SCENARIO_CATALOG:
-            res = scenarios.plan_scenario(name)
+        for name, meta in scenarios.SCENARIO_CATALOG.items():
+            res = scenarios.plan_scenario(name, host_steam_id="76561198012345678")
             self.assertTrue(res["ok"], f"scenario {name} failed to plan")
             self.assertGreater(len(res["data"]["hostSteps"]), 0)
+            expected_transport = "steam" if meta["peers"] >= 2 else "direct"
+            self.assertEqual(res["data"]["transport"], expected_transport)
+            host_step = next(s for s in res["data"]["hostSteps"] if s["tool"] == "mp_qa/host")
+            self.assertEqual(host_step["args"]["steam"], expected_transport == "steam")
+            if meta["peers"] >= 2:
+                join_steps = [s for s in res["data"]["clientSteps"] if s["tool"] == "mp_qa/join"]
+                self.assertGreater(len(join_steps), 0)
+                for js in join_steps:
+                    self.assertEqual(js["args"]["steamId"], "76561198012345678")
+                    self.assertNotIn("address", js["args"])
+
+    def test_steam_handoff_rejects_non_numeric_steam_id(self) -> None:
+        bad = peers.create_handoff_packet(commit="abc1234", host_steam_id="not-a-steam-id", parity_digest="a" * 64)
+        self.assertFalse(bad["ok"])
+        self.assertEqual(bad["code"], "invalid_steam_id")
 
 
 if __name__ == "__main__":

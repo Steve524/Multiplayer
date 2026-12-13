@@ -11,18 +11,24 @@ Reference and templates: [`INSTALL.md`](../../docs/qa/INSTALL.md), [`HOW-TO.md`]
 
 ## Steps
 
-1. **Build and test.** Call `mp_qa_build(version="1.7", configuration="Release", includeQaBridge=true, runTests=true)`.
-   - *Done when:* exit code 0 across client 1.7, `QaBridgeTools`, and `Source/Tests`, with updated `dllManifest`.
-2. **Stage isolated profiles.** Call `mp_qa_profile(action="prepare", ...)` for each instance so normal saves remain untouched and both peers share the exact same QA `ModsConfig.xml`.
-   - *Done when:* each profile directory exists with its `Config/ModsConfig.xml`.
-3. **Gate on parity.** Run `mp_qa_preflight(modsConfigPath=<profile>/Config/ModsConfig.xml)` on each machine and compare with `mp_qa_compare_manifests`.
-   - *Done when:* `compatible: true` (matching RimWorld version, active mod list/order, local-vs-Workshop mod sources, and 1.7 DLL hashes). Launch RimWorld with `-savedatafolder=<profile>` only after parity passes.
-4. **Execute a real gameplay scenario.** Call `mp_qa_scenario(action="plan", name=...)` and drive the steps through GABS `games_call_tool` using `mp_qa/*`.
-   - Use **server-wait** (`mp_qa/host` with `waitReadyMs`, `mp_qa/join` with `waitPlayingMs`, and `mp_qa/wait_until`) so the game blocks until ready in one call.
-   - For two-machine runs, generate one **single-shot** brief with `mp_qa_handoff(action="create", ...)` and send it to the peer delegate once; wait for its single JSON result and validate with `mp_qa_handoff(action="validate", ...)`.
+For two-machine QA: **Tailscale / T3 Code is only for syncing up before launch (Step 1) and reporting logs/digests after QA (Step 5).** RimWorld connects directly through **Steam P2P** — never route gameplay over Tailscale, never open tunnels, and never transfer binaries over Tailscale.
+
+1. **Sync up over T3 / Tailscale (build, profile, parity).**
+   - Both machines pull the same git commit and run `mp_qa_build(version="1.7", configuration="Release", includeQaBridge=true, runTests=true)` locally.
+   - Stage isolated profiles with `mp_qa_profile(action="prepare", ...)` using the exact same `activeMods`.
+   - Run `mp_qa_preflight(modsConfigPath=<profile>/Config/ModsConfig.xml)` on each machine and compare with `mp_qa_compare_manifests`.
+   - *Done when:* `compatible: true` (matching RimWorld version, active mod list/order, local-vs-Workshop mod sources, and 1.7 DLL hashes).
+2. **Open RimWorld (with Steam running).**
+   - Launch RimWorld on each machine with `-savedatafolder=<profile>` and attach GABS (`games_connect`).
+3. **Connect through Steam.**
+   - Host runs `mp_qa/quicktest` and `mp_qa/host(steam=true, autoAcceptSteam=true, waitReadyMs=20000)`, then reads `status.steamId`.
+   - Generate one **single-shot** brief with `mp_qa_handoff(action="create", hostSteamId=<hostSteamId>, ...)` and send it to the client delegate once; client joins via `mp_qa/join(steamId=<hostSteamId>, waitPlayingMs=30000)`.
+   - *(Solo/local loopback tests use `steam=false` on `127.0.0.1`.)*
+4. **Execute a real gameplay scenario.**
+   - Call `mp_qa_scenario(action="plan", name=..., hostSteamId=...)` and drive the steps through GABS `games_call_tool` using `mp_qa/action` and **server-wait** (`mp_qa/wait_until`).
    - *Done when:* all scenario gameplay assertions complete (e.g., wall built, raid fought, caravan settled on map 1, or rejoin finished) and final `mp_qa/status` is captured on every peer.
-5. **Verify sync, logs, and cleanup.**
-   - Call `mp_qa_compare_peers` on host and client `mp_qa/status` snapshots (`inSync: true`, matching `stateDigest`, `desynced: false`).
-   - Call `mp_qa_analyze_logs` on every peer's `Player.log` (`clean: true`).
-   - Leave via `mp_qa/leave`, stop RimWorld, and remove isolated profiles via `mp_qa_profile(action="cleanup", ...)`.
+5. **Report over T3 / Tailscale & clean up.**
+   - Client leaves (`mp_qa/leave`), scans `Player.log`, cleans up its profile, and returns its single JSON result; validate with `mp_qa_handoff(action="validate", ...)`.
+   - Call `mp_qa_compare_peers` on host and client `mp_qa/status` snapshots (`inSync: true`, matching `stateDigest`, `desynced: false`) and `mp_qa_analyze_logs` on host `Player.log` (`clean: true`).
+   - Leave on host (`mp_qa/leave`), stop RimWorld, and remove isolated profiles via `mp_qa_profile(action="cleanup", ...)`.
    - *Done when:* every peer reports `inSync: true`, `clean: true`, and zero leftover QA processes or temp profiles.

@@ -12,7 +12,9 @@ using Multiplayer.Client.Util;
 using Multiplayer.Common;
 using RimWorld;
 using RimWorld.Planet;
+using Steamworks;
 using Verse;
+using Verse.Steam;
 
 namespace Multiplayer.Client
 {
@@ -133,6 +135,8 @@ namespace Multiplayer.Client
                 ["isReplay"] = session == null ? null : (object)Multiplayer.IsReplay,
                 ["hosting"] = localServer != null,
                 ["hostReady"] = localServer?.running == true && session?.dataSnapshot != null,
+                ["steamInitialized"] = SteamManager.Initialized,
+                ["steamId"] = SteamManager.Initialized ? SteamUser.GetSteamID().m_SteamID.ToString(CultureInfo.InvariantCulture) : null,
                 ["desynced"] = desynced,
                 ["playerId"] = session?.playerId,
                 ["username"] = Multiplayer.username,
@@ -191,10 +195,17 @@ namespace Multiplayer.Client
             bool multifaction = false,
             bool devMode = true,
             bool desyncTraces = false,
-            bool syncConfigs = true)
+            bool syncConfigs = true,
+            bool steam = false,
+            bool autoAcceptSteam = true)
         {
-            var err = ValidateConnection(username, bindAddress, port);
+            var err = steam
+                ? ValidateUsername(username)
+                : ValidateConnection(username, bindAddress, port);
             if (err != null) return Result.Fail("invalid_argument", err);
+
+            if (steam && !SteamManager.Initialized)
+                return Result.Fail("steam_not_initialized", "Steam must be running and initialized to host over Steam.");
 
             bool fromReplay = Multiplayer.IsReplay;
             if (Multiplayer.session != null && !fromReplay)
@@ -207,10 +218,10 @@ namespace Multiplayer.Client
             var settings = new ServerSettings
             {
                 gameName = "MpQa Session",
-                direct = true,
-                directAddress = $"{bindAddress}:{port}",
+                direct = !steam,
+                directAddress = steam ? "" : $"{bindAddress}:{port}",
                 lan = false,
-                steam = false,
+                steam = steam,
                 arbiter = false,
                 syncConfigs = syncConfigs,
                 asyncTime = asyncTime,
@@ -221,6 +232,9 @@ namespace Multiplayer.Client
                 pauseOnJoin = true,
                 pauseOnDesync = true
             };
+
+            if (steam && autoAcceptSteam)
+                Multiplayer.settings.autoAcceptSteam = true;
 
             Multiplayer.username = username;
             bool accepted;
@@ -236,22 +250,66 @@ namespace Multiplayer.Client
             }
 
             if (!accepted)
-                return Result.Fail("hosting_rejected", $"Host rejected bind on {bindAddress}:{port}.");
-
-            return Result.Success("hosting_started", $"Hosting started on {bindAddress}:{port}.", new Dictionary<string, object>
             {
-                ["address"] = bindAddress,
-                ["port"] = port,
+                var target = steam ? "Steam P2P" : $"{bindAddress}:{port}";
+                return Result.Fail("hosting_rejected", $"Host rejected bind on {target}.");
+            }
+
+            string hostSteamId = steam ? SteamUser.GetSteamID().m_SteamID.ToString(CultureInfo.InvariantCulture) : null;
+            var data = new Dictionary<string, object>
+            {
+                ["transport"] = steam ? "steam" : "direct",
+                ["steam"] = steam,
+                ["hostSteamId"] = hostSteamId,
                 ["username"] = username,
                 ["asyncTime"] = asyncTime,
                 ["multifaction"] = multifaction,
                 ["devMode"] = devMode,
                 ["fromReplay"] = fromReplay
-            });
+            };
+            if (!steam)
+            {
+                data["address"] = bindAddress;
+                data["port"] = port;
+            }
+
+            var message = steam
+                ? $"Hosting started over Steam (hostSteamId={hostSteamId})."
+                : $"Hosting started on {bindAddress}:{port}.";
+            return Result.Success("hosting_started", message, data);
         }
 
-        public static Result Join(string address = "127.0.0.1", int port = 30502, string username = "MpQaClient")
+        public static Result Join(string address = "127.0.0.1", int port = 30502, string username = "MpQaClient", string steamId = null)
         {
+            if (TryParseSteamTarget(steamId, address, out ulong targetSteamId, out string steamErr))
+            {
+                if (steamErr != null)
+                    return Result.Fail("invalid_argument", steamErr);
+
+                var userErr = ValidateUsername(username);
+                if (userErr != null) return Result.Fail("invalid_argument", userErr);
+
+                if (!SteamManager.Initialized)
+                    return Result.Fail("steam_not_initialized", "Steam must be running and initialized to join over Steam.");
+
+                if (Multiplayer.session != null)
+                    return Result.Fail("session_active", "Leave the current Multiplayer session before joining.");
+                if (Current.ProgramState != ProgramState.Entry || Current.Game != null)
+                    return Result.Fail("not_at_main_menu", "Return to the main menu before joining.");
+
+                Multiplayer.username = username;
+                var steamConnector = ConnectorRegistry.Steam(new CSteamID(targetSteamId));
+                ClientUtil.TryConnectWithWindow(steamConnector, false);
+
+                string steamIdStr = targetSteamId.ToString(CultureInfo.InvariantCulture);
+                return Result.Success("joining_started", $"Connecting via Steam to {steamIdStr} as {username}.", new Dictionary<string, object>
+                {
+                    ["transport"] = "steam",
+                    ["steamId"] = steamIdStr,
+                    ["username"] = username
+                });
+            }
+
             var err = ValidateConnection(username, address, port);
             if (err != null) return Result.Fail("invalid_argument", err);
 
@@ -266,6 +324,7 @@ namespace Multiplayer.Client
 
             return Result.Success("joining_started", $"Connecting to {address}:{port} as {username}.", new Dictionary<string, object>
             {
+                ["transport"] = "direct",
                 ["address"] = address,
                 ["port"] = port,
                 ["username"] = username
@@ -855,15 +914,53 @@ namespace Multiplayer.Client
             return fallback;
         }
 
-        private static string ValidateConnection(string username, string address, int port)
+        private static string ValidateUsername(string username)
         {
             if (string.IsNullOrWhiteSpace(username) || username.Length > 15 || username.Any(c => !char.IsLetterOrDigit(c) && c != '_'))
                 return "Username must be 1..15 ASCII letters, numbers, or underscores.";
+            return null;
+        }
+
+        private static string ValidateConnection(string username, string address, int port)
+        {
+            var userErr = ValidateUsername(username);
+            if (userErr != null)
+                return userErr;
             if (string.IsNullOrWhiteSpace(address) || address.Length > 64)
                 return "Address must be non-empty.";
             if (port < 1024 || port > 65535)
                 return "Port must be in 1024..65535.";
             return null;
+        }
+
+        private static bool TryParseSteamTarget(string steamId, string address, out ulong parsedSteamId, out string error)
+        {
+            parsedSteamId = 0;
+            error = null;
+
+            string raw = null;
+            if (!string.IsNullOrWhiteSpace(steamId))
+            {
+                raw = steamId.Trim();
+            }
+            else if (!string.IsNullOrWhiteSpace(address) && address.TrimStart().StartsWith("steam:", StringComparison.OrdinalIgnoreCase))
+            {
+                raw = address.Trim();
+            }
+            else
+            {
+                return false;
+            }
+
+            if (raw.StartsWith("steam:", StringComparison.OrdinalIgnoreCase))
+                raw = raw.Substring("steam:".Length).Trim();
+
+            if (!ulong.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out parsedSteamId) || parsedSteamId == 0)
+            {
+                error = "Steam ID must be a positive 64-bit integer (for example '76561198012345678' or 'steam:76561198012345678').";
+            }
+
+            return true;
         }
 
         private static bool TryGetSaveFile(string name, out FileInfo file, out string error)

@@ -54,6 +54,8 @@ def list_scenarios() -> dict[str, Any]:
 
 def plan_scenario(
     name: str,
+    transport: str | None = None,
+    host_steam_id: str | None = None,
     bind_address: str = "127.0.0.1",
     connect_address: str | None = None,
     port: int = 30502,
@@ -70,38 +72,66 @@ def plan_scenario(
             "next": "Choose a scenario from available.",
         }
 
-    client_address = connect_address or ("127.0.0.1" if bind_address == "0.0.0.0" else bind_address)
     meta = SCENARIO_CATALOG[key]
+    effective_transport = (transport or ("steam" if meta["peers"] >= 2 else "direct")).strip().lower()
+    if effective_transport not in ("steam", "direct"):
+        return {
+            "ok": False,
+            "code": "invalid_transport",
+            "data": {"transport": transport, "supported": ["steam", "direct"]},
+            "next": "Use transport='steam' (default for two-machine QA) or 'direct' (local loopback).",
+        }
+
+    steam_target = (host_steam_id or "").strip()
+    if steam_target.lower().startswith("steam:"):
+        steam_target = steam_target[len("steam:"):].strip()
+    if not steam_target:
+        steam_target = "<HOST_STEAM_ID>"
+
+    client_address = connect_address or ("127.0.0.1" if bind_address == "0.0.0.0" else bind_address)
+
+    if effective_transport == "steam":
+        host_args: dict[str, Any] = {
+            "username": host_username,
+            "steam": True,
+            "autoAcceptSteam": True,
+            "asyncTime": meta["asyncTime"],
+            "devMode": meta["devMode"],
+            "waitReadyMs": 20000,
+        }
+        join_args: dict[str, Any] = {
+            "steamId": steam_target,
+            "username": client_username,
+            "waitPlayingMs": 30000,
+            "minPlayers": 2,
+        }
+    else:
+        host_args = {
+            "username": host_username,
+            "bindAddress": bind_address,
+            "port": port,
+            "steam": False,
+            "asyncTime": meta["asyncTime"],
+            "devMode": meta["devMode"],
+            "waitReadyMs": 20000,
+        }
+        join_args = {
+            "address": client_address,
+            "port": port,
+            "username": client_username,
+            "waitPlayingMs": 30000,
+            "minPlayers": 2,
+        }
+
     host_steps: list[dict[str, Any]] = [
         {"tool": "mp_qa/quicktest", "args": {"waitMs": 30000}},
-        {
-            "tool": "mp_qa/host",
-            "args": {
-                "username": host_username,
-                "bindAddress": bind_address,
-                "port": port,
-                "asyncTime": meta["asyncTime"],
-                "devMode": meta["devMode"],
-                "waitReadyMs": 20000,
-            },
-        },
+        {"tool": "mp_qa/host", "args": host_args},
     ]
 
     client_steps: list[dict[str, Any]] = []
     if meta["peers"] >= 2:
         host_steps.append({"tool": "mp_qa/wait_until", "args": {"condition": "players_playing", "minPlayers": 2, "timeoutMs": 60000}})
-        client_steps.append(
-            {
-                "tool": "mp_qa/join",
-                "args": {
-                    "address": client_address,
-                    "port": port,
-                    "username": client_username,
-                    "waitPlayingMs": 30000,
-                    "minPlayers": 2,
-                },
-            }
-        )
+        client_steps.append({"tool": "mp_qa/join", "args": dict(join_args)})
 
     if key in ("solo_smoke", "colony_work_and_build"):
         host_steps.extend(
@@ -199,7 +229,7 @@ def plan_scenario(
             [
                 {"tool": "mp_qa/wait_until", "args": {"condition": "all_paused", "timeoutMs": 25000}},
                 {"tool": "mp_qa/leave", "args": {"waitMenuMs": 15000}},
-                {"tool": "mp_qa/join", "args": {"address": client_address, "port": port, "username": client_username, "waitPlayingMs": 30000, "minPlayers": 2}},
+                {"tool": "mp_qa/join", "args": dict(join_args)},
                 {"tool": "mp_qa/status", "args": {}},
             ]
         )
@@ -209,6 +239,7 @@ def plan_scenario(
         "code": "scenario_planned",
         "data": {
             "scenario": key,
+            "transport": effective_transport,
             "summary": meta["summary"],
             "hostSteps": host_steps,
             "clientSteps": client_steps,

@@ -29,19 +29,21 @@ In T3 Code, add it via `t3_mcp_server_update` on both host and client machines.
 
 ## The Five-Step Loop
 
-1. **Build & test (`mp_qa_build`)**
-   - Close RimWorld first (`mp_qa_build` guards against locked DLLs).
-   - Builds `1.7` Release + `QaBridgeTools` and runs `Source/Tests`.
-2. **Isolated profile (`mp_qa_profile`)**
-   - `prepare` creates a clean `-savedatafolder` under `%TEMP%\mp-qa-profiles\<name>` with the exact QA `ModsConfig.xml`. Your normal saves and mod list stay untouched.
-   - Launch RimWorld using the returned `launchArgs` (`RimWorldWin64.exe -savedatafolder=<profileDir>`, or a GABS profile passing that arg), then attach GABS via `games_connect`.
-3. **Parity gate (`mp_qa_preflight` → `mp_qa_compare_manifests`)**
-   - Pass `modsConfigPath=<profile>/Config/ModsConfig.xml` to `mp_qa_preflight` so parity verifies the exact mod list RimWorld will launch with (RimWorld version, active mod order, **local vs Workshop mod sources**, and 1.7 DLL SHA-256 hashes).
-   - Launch RimWorld only when `compatible: true` (matching `parityDigest`).
-4. **Drive real gameplay (`mp_qa_scenario` + GABS `mp_qa/*`)**
+For two-machine QA, **Tailscale / T3 Code is only for agent coordination (Step 1) and reporting logs/digests (Step 5)**. RimWorld gameplay connects directly through **Steam P2P** — never route gameplay over Tailscale, open tunnels, or transfer binaries over Tailscale.
+
+1. **Sync up over T3 / Tailscale (`mp_qa_build` + `mp_qa_profile` + `mp_qa_preflight` → `mp_qa_compare_manifests`)**
+   - Both machines pull the same git commit and run `mp_qa_build` locally (close RimWorld first).
+   - Prepare isolated `-savedatafolder` profiles under `%TEMP%\mp-qa-profiles\<name>` with the exact same `activeMods`.
+   - Run `mp_qa_preflight(modsConfigPath=<profile>/Config/ModsConfig.xml)` on both machines and compare with `mp_qa_compare_manifests`. Proceed only when `compatible: true` (matching `parityDigest`).
+2. **Open RimWorld (with Steam running)**
+   - Launch RimWorld on each machine with the returned `launchArgs` (`RimWorldWin64.exe -savedatafolder=<profileDir>`) and attach GABS via `games_connect`.
+3. **Connect through Steam (`mp_qa/host` → `mp_qa/join`)**
+   - Host runs `mp_qa/quicktest` and `mp_qa/host(steam=true, autoAcceptSteam=true, waitReadyMs=20000)` and reads `status.steamId`.
+   - Send **one** `mp_qa_handoff(action="create", hostSteamId="<hostSteamId>", ...)` packet over T3/Tailscale (`docs/qa/templates/peer-handoff.md`). Client joins via `mp_qa/join(steamId="<hostSteamId>", waitPlayingMs=30000)`.
+   - *(Solo/local loopback tests still use `steam=false` on `127.0.0.1`.)*
+4. **Run the QA scenario (`mp_qa_scenario` + GABS `mp_qa/*`)**
    - Pick a real scenario (`solo_smoke`, `colony_work_and_build`, `combat_raid`, `two_player_async_caravan`, `save_rejoin_parity`).
-   - Use `mp_qa/host` (`waitReadyMs`), `mp_qa/join` (`waitPlayingMs`), `mp_qa/action`, and `mp_qa/wait_until` (**server-wait**).
-   - For two-machine QA, send **one** `mp_qa_handoff` packet to the peer machine (`docs/qa/templates/peer-handoff.md`). The peer runs end-to-end and returns one JSON report.
-5. **Verify & clean up (`mp_qa_compare_peers` + `mp_qa_analyze_logs` + `mp_qa_profile` cleanup)**
-   - Both peers must report `inSync: true` (`stateDigest` match, `desynced: false`) and `clean: true` on `Player.log`.
-   - Record evidence using `docs/qa/templates/qa-report.md`.
+   - Drive actions with `mp_qa/action` and **server-wait** (`mp_qa/wait_until`). Capture final `mp_qa/status` on both peers.
+5. **Report over T3 / Tailscale & clean up (`mp_qa_compare_peers` + `mp_qa_analyze_logs` + `mp_qa_profile` cleanup)**
+   - Client leaves (`mp_qa/leave`), scans its `Player.log`, cleans up its profile, and returns one JSON report over T3/Tailscale.
+   - Host compares peer `stateDigest` (`inSync: true`, `desynced: false`) and checks both `Player.log` files (`clean: true`). Record evidence using `docs/qa/templates/qa-report.md`.

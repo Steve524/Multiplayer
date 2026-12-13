@@ -42,24 +42,26 @@ Every scenario drives **real native synced Multiplayer commands** (no mocked syn
 
 ## Walkthrough: Two-Machine QA (Host + Client)
 
-1. **Same commit & build on both peers:** Run `mp_qa_build` on both host and client (or copy the verified `1.7` DLLs).
-2. **Stage isolated profiles on both peers:** Run `mp_qa_profile(action="prepare", ...)` with the exact same `activeMods` list.
-3. **Parity gate before launch:**
-   - Run `mp_qa_preflight(modsConfigPath="<profile>/Config/ModsConfig.xml")` on host and client.
-   - Compare with `mp_qa_compare_manifests(host=..., client=...)`.
-   - Only launch RimWorld when `compatible: true` (matching `parityDigest`).
-4. **Plan & host:**
-   - Call `mp_qa_scenario(action="plan", name="<scenario>", bindAddress="0.0.0.0", connectAddress="<host-lan-or-tailscale-ip>", port=30502)`.
-   - Notice `bindAddress` (`0.0.0.0`) and `connectAddress` (your host's LAN/Tailscale IP) are separate so the client connects cleanly without a separate relay script.
-   - Launch host RimWorld and run `mp_qa/quicktest` + `mp_qa/host(waitReadyMs=20000)`.
-5. **Single-shot peer handoff:**
-   - Call `mp_qa_handoff(action="create", commit="<sha>", hostAddress="<host-ip>", port=30502, scenario="<scenario>", parityDigest="<digest>")`.
-   - Send the returned `delegatePrompt` in **one** delegate call to the client machine. The client runs preflight → joins → executes its scenario steps → captures final `mp_qa/status` → leaves → scans `Player.log` → cleans up → returns **one** JSON report.
-6. **Verify parity & logs:**
-   - Validate the peer report with `mp_qa_handoff(action="validate", report=..., expectedCommit="<sha>")`.
-   - Compare final snapshots with `mp_qa_compare_peers(hostStatus=..., clientStatus=...)` — require `inSync: true` (matching `stateDigest`, `desynced: false`).
-   - Run `mp_qa_analyze_logs` on host `Player.log` (`clean: true`).
-   - Clean up host profile via `mp_qa_profile(action="cleanup", ...)` and summarize with [`templates/qa-report.md`](templates/qa-report.md).
+> **Channel split:** T3 Code / Tailscale is **only** for Step 1 (getting both machines on the same page) and Step 5 (reporting logs & digests). RimWorld connects directly through **Steam P2P** — never route gameplay over Tailscale, never open tunnels, and never copy binaries over Tailscale.
+
+1. **Sync up over T3 / Tailscale (same commit, build & mods):**
+   - Both host and client pull the same git commit and run `mp_qa_build` locally.
+   - Stage isolated profiles on both machines (`mp_qa_profile(action="prepare", ...)`) with the exact same `activeMods` list.
+   - Run `mp_qa_preflight(modsConfigPath="<profile>/Config/ModsConfig.xml")` on both machines and compare with `mp_qa_compare_manifests(host=..., client=...)`.
+   - Proceed only when `compatible: true` (matching `parityDigest`). If DLLs or mods mismatch, fix locally via `git pull` + `mp_qa_build` (or aligning local vs Workshop mods) — never transfer binaries over Tailscale.
+2. **Open RimWorld (with Steam running):**
+   - Launch host RimWorld with `-savedatafolder=<profileDir>` and attach GABS (`games_connect`).
+3. **Host & connect through Steam:**
+   - Run `mp_qa/quicktest` and `mp_qa/host(steam=true, autoAcceptSteam=true, waitReadyMs=20000)`.
+   - Read the host's 64-bit Steam ID from `status.steamId`.
+   - Call `mp_qa_scenario(action="plan", name="<scenario>", hostSteamId="<hostSteamId>")` (two-player scenarios default to `transport="steam"`).
+   - Call `mp_qa_handoff(action="create", commit="<sha>", hostSteamId="<hostSteamId>", scenario="<scenario>", parityDigest="<digest>")` and send the returned `delegatePrompt` in **one** delegate call to the client machine.
+   - The client launches RimWorld (with Steam running) and joins via `mp_qa/join(steamId="<hostSteamId>", waitPlayingMs=30000)`.
+4. **Run the QA scenario:**
+   - Host and client execute their `hostSteps` / `clientSteps` via `mp_qa/action` and `mp_qa/wait_until`, then capture final `mp_qa/status`.
+5. **Report over T3 / Tailscale & clean up:**
+   - Client leaves (`mp_qa/leave`), scans `Player.log` (`mp_qa_analyze_logs`), cleans up its profile, and returns **one** JSON report over T3/Tailscale.
+   - Host validates the report with `mp_qa_handoff(action="validate", report=..., expectedCommit="<sha>")`, compares snapshots with `mp_qa_compare_peers` (`inSync: true`), runs `mp_qa_analyze_logs` on host `Player.log` (`clean: true`), cleans up its profile, and summarizes with [`templates/qa-report.md`](templates/qa-report.md).
 
 ## Custom Actions & Server-Wait Conditions
 
@@ -73,4 +75,5 @@ You can compose custom tests beyond the 5 built-in scenarios using `mp_qa/action
 - **`NoMatchAsSets` on join:** Run `mp_qa_compare_manifests`. The most common cause is one peer loading Harmony, Multiplayer, or another shared mod from `Mods\` (local) while the other loads it from Steam Workshop.
 - **Build fails with file-lock error:** RimWorld is still open. Close RimWorld before running `mp_qa_build`.
 - **`QaBridgeTools` cannot find `RimBridgeServer.Sdk.dll`:** Set `$env:RIMWORLD_DIR` or pass `-p:RimBridgeSdkPath=<path-to-RimBridgeServer.Sdk.dll>`.
-- **Client times out connecting over LAN/Tailscale:** Ensure the host used `bindAddress="0.0.0.0"` (or its LAN/Tailscale IP, not `127.0.0.1`) and UDP port `30502` is allowed through the host firewall.
+- **Steam host/join fails with `steam_not_initialized`:** Make sure the Steam client is running and signed in on both host and client before launching RimWorld.
+- **Client join hangs waiting for approval:** Pass `autoAcceptSteam=true` to `mp_qa/host` (on by default) so the host accepts the Steam P2P session automatically.
