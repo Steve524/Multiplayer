@@ -45,8 +45,8 @@ namespace Multiplayer.Client.Networking
         protected override void OnClose(ServerDisconnectPacket? goodbye)
         {
             if (goodbye.HasValue) Send(goodbye.Value);
-            // Do not call SteamNetworking.CloseP2PSessionWithUser here: it tears down the Steam session
-            // immediately and can drop queued reliable goodbye/disconnect packets before Steam transmits them.
+            // Do not call SteamNetworking.CloseP2PSessionWithUser here: on server-initiated disconnects
+            // it tears down the session immediately and can drop the queued reliable goodbye packet.
         }
 
         public override string ToString() => $"SteamP2P ({remoteId}:{username})";
@@ -54,16 +54,26 @@ namespace Multiplayer.Client.Networking
 
     public class SteamClientConn : SteamBaseConn, ITickableConnection
     {
-        private bool closedFromError;
+        private static ushort lastRecvChannel;
 
         public SteamClientConn(CSteamID remoteId, string username) : base(remoteId, RandomChannelId(), 0)
         {
             ChangeState(new ClientSteamState(this, username));
         }
 
-        // Channel 0 is reserved for client -> server traffic; keep the client receive channel distinct
-        // so closing recvChannel on teardown never tears down channel 0.
-        static ushort RandomChannelId() => (ushort)new Random().Next(1, ushort.MaxValue + 1);
+        // Channel 0 is reserved for client -> server traffic; keep the client receive channel non-zero
+        // and distinct from the previous connection so a reconnect never collides with the host's stale channel.
+        static ushort RandomChannelId()
+        {
+            ushort channel;
+            do
+            {
+                channel = (ushort)new Random().Next(1, ushort.MaxValue + 1);
+            } while (channel == lastRecvChannel);
+
+            lastRecvChannel = channel;
+            return channel;
+        }
 
         public void Tick()
         {
@@ -78,30 +88,14 @@ namespace Multiplayer.Client.Networking
         protected override void OnClose(ServerDisconnectPacket? goodbye)
         {
             base.OnClose(goodbye);
-
-            if (!SteamManager.Initialized) return;
-
-            if (closedFromError)
-            {
+            // Client teardown never sends a ServerDisconnectPacket (goodbye is null), so closing the
+            // Steam P2P session immediately is safe and releases local Steamworks P2P state.
+            if (SteamManager.Initialized)
                 SteamNetworking.CloseP2PSessionWithUser(remoteId);
-                return;
-            }
-
-            if (State != ConnectionStateEnum.Disconnected)
-            {
-                SendRawSteam(
-                    ByteWriter.GetBytes(
-                        (byte)(SteamP2PIntegration.FlagDisconnect | SteamP2PIntegration.FlagReliable | SteamP2PIntegration.FlagHasChannel),
-                        recvChannel),
-                    true);
-            }
-
-            SteamNetworking.CloseP2PChannelWithUser(remoteId, recvChannel);
         }
 
         public override void OnError(EP2PSessionError error)
         {
-            closedFromError = true;
             var title = error == EP2PSessionError.k_EP2PSessionErrorTimeout
                 ? "MpSteamTimedOut".Translate()
                 : "MpSteamGenericError".Translate();
@@ -162,27 +156,19 @@ namespace Multiplayer.Client.Networking
                 var player = playerManager.Players
                     .FirstOrDefault(p => p.conn is SteamBaseConn conn && conn.remoteId == packet.remote);
 
-                if (packet.disconnectPacket)
+                if (packet.joinPacket && player?.conn is SteamBaseConn existingConn &&
+                    packet.channel != 0 && existingConn.sendChannel != packet.channel)
                 {
-                    if (player?.conn is SteamBaseConn oldConn &&
-                        (!packet.hasChannel || oldConn.sendChannel == packet.channel))
-                    {
-                        DisconnectExistingPlayer(playerManager, oldConn);
-                    }
-                    continue;
+                    ServerLog.Log(
+                        $"Replacing stale Steam connection for {packet.remote} (channel {existingConn.sendChannel} -> {packet.channel})");
+                    if (existingConn.sendChannel != 0)
+                        SteamNetworking.CloseP2PChannelWithUser(existingConn.remoteId, existingConn.sendChannel);
+                    playerManager.SetDisconnected(existingConn, MpDisconnectReason.ClientLeft);
+                    player = null;
                 }
 
-                if (packet.joinPacket)
+                if (packet.joinPacket && player == null)
                 {
-                    if (player != null)
-                    {
-                        ServerLog.Log($"Replacing existing Steam connection for {packet.remote}: {player.conn}");
-                        if (player.conn is SteamBaseConn oldConn)
-                            DisconnectExistingPlayer(playerManager, oldConn);
-                        else
-                            playerManager.SetDisconnected(player.conn, MpDisconnectReason.ClientLeft);
-                    }
-
                     ConnectionBase conn = new SteamServerConn(packet.remote, packet.channel);
 
                     var preConnect = playerManager.OnPreConnect(packet.remote);
@@ -204,7 +190,7 @@ namespace Multiplayer.Client.Networking
 
                     conn.Send(Packets.Server_SteamAccept);
                 }
-                else if (player != null)
+                else if (!packet.joinPacket && player != null)
                 {
                     player.HandleReceive(packet.data, packet.reliable);
                 }
@@ -214,13 +200,6 @@ namespace Multiplayer.Client.Networking
                         $"Received a join packet: {packet.joinPacket} for player: {player} (player should only be null when joinPacket is true)");
                 }
             }
-        }
-
-        private static void DisconnectExistingPlayer(PlayerManager playerManager, SteamBaseConn conn)
-        {
-            if (conn.sendChannel != 0)
-                SteamNetworking.CloseP2PChannelWithUser(conn.remoteId, conn.sendChannel);
-            playerManager.SetDisconnected(conn, MpDisconnectReason.ClientLeft);
         }
 
         public void Stop()
@@ -263,19 +242,12 @@ namespace Multiplayer.Client.Networking
             });
         }
 
-        internal const byte FlagJoin = 1 << 0;
-        internal const byte FlagReliable = 1 << 1;
-        internal const byte FlagHasChannel = 1 << 2;
-        internal const byte FlagDisconnect = 1 << 3;
-
         internal struct SteamPacket
         {
             public CSteamID remote;
             public ByteReader data;
             public bool joinPacket;
-            public bool disconnectPacket;
             public bool reliable;
-            public bool hasChannel;
             public ushort channel;
         }
 
@@ -290,21 +262,14 @@ namespace Multiplayer.Client.Networking
 
                 var reader = new ByteReader(data);
                 byte flags = reader.ReadByte();
-                bool joinPacket = (flags & FlagJoin) > 0;
-                bool reliable = (flags & FlagReliable) > 0;
-                bool hasChannel = (flags & FlagHasChannel) > 0;
-                bool disconnectPacket = (flags & FlagDisconnect) > 0;
+                bool joinPacket = (flags & 1) > 0;
+                bool reliable = (flags & 2) > 0;
+                bool hasChannel = (flags & 4) > 0;
                 ushort channel = hasChannel ? reader.ReadUShort() : (ushort)0;
 
                 yield return new SteamPacket
                 {
-                    remote = remote,
-                    data = reader,
-                    joinPacket = joinPacket,
-                    disconnectPacket = disconnectPacket,
-                    reliable = reliable,
-                    hasChannel = hasChannel,
-                    channel = channel
+                    remote = remote, data = reader, joinPacket = joinPacket, reliable = reliable, channel = channel
                 };
             }
         }
