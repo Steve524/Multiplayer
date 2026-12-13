@@ -19,7 +19,7 @@ public class SyncWorkerDictionary : IEnumerable<SyncWorkerEntry>
         return AddExplicit(type, shouldConstruct);
     }
 
-    protected SyncWorkerEntry AddExplicit(Type type, bool shouldConstruct = false)
+    protected virtual SyncWorkerEntry AddExplicit(Type type, bool shouldConstruct = false)
     {
         var explicitEntry = new SyncWorkerEntry(type, shouldConstruct);
         explicitEntries.Add(type, explicitEntry);

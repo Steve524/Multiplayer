@@ -8,7 +8,6 @@ namespace Multiplayer.Client
     public class ReadingSyncWorker(ByteReader reader, SyncSerialization serialization) : SyncWorker(false)
     {
         internal readonly ByteReader reader = reader;
-        readonly int initialPos = reader.Position;
 
         public ByteReader Reader => reader;
 
@@ -94,11 +93,6 @@ namespace Multiplayer.Client
         public override void BindType<T>(ref Type type)
         {
             type = serialization.TypeHelper.GetImplementationByIndex(typeof(T), reader.ReadUShort());
-        }
-
-        internal void Reset()
-        {
-            reader.Seek(initialPos);
         }
     }
 }

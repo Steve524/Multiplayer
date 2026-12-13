@@ -8,7 +8,6 @@ namespace Multiplayer.Client
     public class WritingSyncWorker(ByteWriter writer, SyncSerialization serialization) : SyncWorker(true)
     {
         internal readonly ByteWriter writer = writer;
-        readonly int initialPos = writer.Position;
 
         public ByteWriter Writer => writer;
 
@@ -93,11 +92,6 @@ namespace Multiplayer.Client
         public override void BindType<T>(ref Type type)
         {
             writer.WriteUShort(serialization.TypeHelper.GetIndexFromImplementation(typeof(T), type));
-        }
-
-        internal void Reset()
-        {
-            writer.SetLength(initialPos);
         }
     }
 }
