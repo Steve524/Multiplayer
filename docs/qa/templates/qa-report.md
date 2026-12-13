@@ -3,7 +3,7 @@
 - **Commit:** `<sha>`
 - **Protocol:** `<MpVersion.Protocol>`
 - **Scenario:** `<scenario>` (`asyncTime=<bool>`, `devMode=<bool>`)
-- **Peers:** Host (`Old-God`) / Client (`Matts_Heater` or `local-2`)
+- **Peers:** Host (`<host-machine>`) / Client (`<client-machine-or-local-2>`)
 
 ## Parity Gate
 

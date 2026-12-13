@@ -71,7 +71,7 @@ dotnet test Tests/Tests.csproj            # NUnit, Common only
 - Build output lands in the live mod folder. No copy step.
 - Tests cover `Common` only; they can't catch Client or Harmony regressions.
 - Every Client change gets an in-game check through `gabs`: close the game, build, start it, host a session (Server browser → Host → pick a save), and read `Player.log` for desync warnings as well as errors.
-- For fast solo or two-machine (`Matts_Heater`) real-gameplay QA, follow [`docs/qa/PROTOCOL.md`](docs/qa/PROTOCOL.md) using `tools/mp-qa-mcp/server.py` (`mp_qa_*`) and the `mp_qa/*` RimBridge companion (`Source/QaBridgeTools`).
+- For fast solo or two-machine (host + client) real-gameplay QA, see [`docs/qa/INSTALL.md`](docs/qa/INSTALL.md), [`docs/qa/HOW-TO.md`](docs/qa/HOW-TO.md), and [`docs/qa/PROTOCOL.md`](docs/qa/PROTOCOL.md) using `tools/mp-qa-mcp/server.py` (`mp_qa_*`) and the `mp_qa/*` RimBridge companion (`Source/QaBridgeTools`).
 - Keep in-game runs short. Long soak tests only when asked.
 
 ## Pull requests

@@ -1,13 +1,13 @@
 ---
 name: mp-qa
-description: Drive fast, real-gameplay RimWorld Multiplayer QA (solo or two-machine host/client). Use when running live Multiplayer tests, checking peer mod/DLL parity, delegating client QA to Matts_Heater, or analyzing Player.log for desyncs.
+description: Drive fast, real-gameplay RimWorld Multiplayer QA (solo or two-machine host/client). Use when running live Multiplayer tests, checking peer mod/DLL parity, delegating client QA to a remote peer machine, or analyzing Player.log for desyncs.
 ---
 
 # Multiplayer QA
 
 Drive real synced RimWorld gameplay (hauling, building, combat, headless caravans, async multi-map, save/rejoin) with **parity** gating, **server-wait** execution, and **single-shot** peer delegation.
 
-Reference and templates: [`docs/qa/PROTOCOL.md`](../../docs/qa/PROTOCOL.md), [`peer-handoff.md`](../../docs/qa/templates/peer-handoff.md), [`qa-report.md`](../../docs/qa/templates/qa-report.md).
+Reference and templates: [`INSTALL.md`](../../docs/qa/INSTALL.md), [`HOW-TO.md`](../../docs/qa/HOW-TO.md), [`PROTOCOL.md`](../../docs/qa/PROTOCOL.md), [`peer-handoff.md`](../../docs/qa/templates/peer-handoff.md), [`qa-report.md`](../../docs/qa/templates/qa-report.md).
 
 ## Steps
 
