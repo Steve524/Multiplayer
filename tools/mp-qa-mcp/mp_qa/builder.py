@@ -10,6 +10,7 @@ from .preflight import (
     _running_qa_processes,
     collect_mod_dll_manifest,
     default_dotnet_exe,
+    is_rimworld_process,
 )
 
 
@@ -40,7 +41,7 @@ def build_multiplayer(
 ) -> dict[str, Any]:
     if not allow_running_game:
         procs = _running_qa_processes()
-        if any("rimworldwin64.exe" in p.lower() for p in procs):
+        if any(is_rimworld_process(p) for p in procs):
             return {
                 "ok": False,
                 "code": "game_running",

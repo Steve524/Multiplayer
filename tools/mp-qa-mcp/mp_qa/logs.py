@@ -17,8 +17,10 @@ _FAST_NEEDLES = (
     "desync",
     "syncopinion",
     "nomatchassets",
+    "wrongorder",
     "mismatch",
     "sendto",
+    "sendraw",
     "sending packet",
     "exception",
     "litenet",
@@ -28,13 +30,23 @@ _FAST_NEEDLES = (
     "error",
 )
 
+_CATEGORY_ORDER = (
+    "desync",
+    "mod_mismatch",
+    "disconnect_send",
+    "harmony",
+    "fatal",
+    "error",
+)
+_CATEGORY_PRIORITY = {cat: idx for idx, cat in enumerate(_CATEGORY_ORDER)}
+
 _LOG_PATTERN = re.compile(
     r"(?P<desync>Desynced|Desync detected|MpDesync|SyncOpinion[^\r\n]*mismatch)"
-    r"|(?P<mod_mismatch>NoMatchAsSets|Mod list mismatch|Version mismatch)"
-    r"|(?P<disconnect_send>SendTo[^\r\n]*closed|Sending packet[^\r\n]*disconnected|Exception[^\r\n]*Cursor|LiteNet[^\r\n]*not connected)"
+    r"|(?P<mod_mismatch>NoMatchAsSets|Mod list diff:\s*(?:NoMatchAsSets|WrongOrder)|Mod(?: list)? mismatch|Version mismatch|mismatched mods)"
+    r"|(?P<disconnect_send>SendRaw\(\) called with invalid connection state|SendTo[^\r\n]*closed|Sending packet[^\r\n]*disconnected|Exception[^\r\n]*Cursor|LiteNet[^\r\n]*not connected)"
     r"|(?P<harmony>HarmonyException|Error in Harmony|Patching exception)"
     r"|(?P<fatal>\bFATAL\b|Crash!!!|Unhandled Exception)"
-    r"|(?P<error>\bERROR\b|\[Multiplayer\][^\r\n]*Exception|Exception ticking|NullReferenceException)",
+    r"|(?P<error>\bERROR\b|\b[A-Za-z_][A-Za-z0-9_]*Exception\b|\bException\s*:|\bException\s+(?:in|ticking|while|from|drawing|filling|during|handling|sending|receiving|loading|saving)\b)",
     re.IGNORECASE,
 )
 
@@ -42,9 +54,21 @@ _LOG_PATTERN = re.compile(
 _NORM_RE = re.compile(r"0x[0-9a-fA-F]+|\b\d{3,}\b")
 
 
-def default_player_log_path() -> Path:
-    local_low = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "AppData" / "LocalLow"
-    return local_low / "Ludeon Studios" / "RimWorld by Ludeon Studios" / "Player.log"
+def default_player_log_path(base_dir: Path | None = None) -> Path:
+    root = base_dir or (
+        Path(os.environ.get("USERPROFILE", str(Path.home())))
+        / "AppData"
+        / "LocalLow"
+        / "Ludeon Studios"
+        / "RimWorld by Ludeon Studios"
+    )
+    rw17_log = root / "Logs" / "Player.log"
+    if rw17_log.is_file():
+        return rw17_log
+    legacy_log = root / "Player.log"
+    if legacy_log.is_file():
+        return legacy_log
+    return rw17_log
 
 
 def _signature(line: str) -> str:
@@ -99,10 +123,17 @@ def analyze_log_text(text: str, max_samples_per_category: int = 5) -> dict[str, 
         line_no += text.count("\n", last_pos, start)
         last_pos = start
         line_text = text[start:end].rstrip("\r")
-        m = _LOG_PATTERN.search(line_text)
-        if not m:
-            continue
-        cat = m.lastgroup
+        cat: str | None = None
+        best_prio = len(_CATEGORY_ORDER)
+        for m in _LOG_PATTERN.finditer(line_text):
+            grp = m.lastgroup
+            if grp is not None:
+                prio = _CATEGORY_PRIORITY[grp]
+                if prio < best_prio:
+                    best_prio = prio
+                    cat = grp
+                    if prio == 0:
+                        break
         if cat is None:
             continue
         counts[cat] += 1

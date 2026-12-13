@@ -112,6 +112,7 @@ def plan_scenario(
                 {"tool": "mp_qa/action", "args": {"action": "draft_toggle", "drafted": True}},
                 {"tool": "mp_qa/action", "args": {"action": "draft_toggle", "drafted": False}},
                 {"tool": "mp_qa/action", "args": {"action": "set_speed", "speed": "Fast"}},
+                {"tool": "mp_qa/wait_until", "args": {"condition": "ticks_advanced", "deltaTicks": 60, "timeoutMs": 20000}},
                 {"tool": "mp_qa/wait_until", "args": {"condition": "walls_built", "minWalls": 1, "timeoutMs": 60000}},
                 {"tool": "mp_qa/action", "args": {"action": "set_speed", "speed": "Paused"}},
                 {"tool": "mp_qa/wait_until", "args": {"condition": "all_paused", "timeoutMs": 10000}},
@@ -132,6 +133,7 @@ def plan_scenario(
         if meta["peers"] >= 2:
             client_steps.extend(
                 [
+                    {"tool": "mp_qa/wait_until", "args": {"condition": "ticks_advanced", "deltaTicks": 60, "timeoutMs": 30000}},
                     {"tool": "mp_qa/wait_until", "args": {"condition": "walls_built", "minWalls": 1, "timeoutMs": 60000}},
                     {"tool": "mp_qa/wait_until", "args": {"condition": "all_paused", "timeoutMs": 15000}},
                     {"tool": "mp_qa/status", "args": {}},
@@ -153,6 +155,7 @@ def plan_scenario(
         client_steps.extend(
             [
                 {"tool": "mp_qa/wait_until", "args": {"condition": "hostiles_present", "timeoutMs": 20000}},
+                {"tool": "mp_qa/wait_until", "args": {"condition": "ticks_advanced", "deltaTicks": 60, "timeoutMs": 30000}},
                 {"tool": "mp_qa/wait_until", "args": {"condition": "all_paused", "timeoutMs": 35000}},
                 {"tool": "mp_qa/status", "args": {}},
             ]
@@ -180,6 +183,7 @@ def plan_scenario(
         client_steps.extend(
             [
                 {"tool": "mp_qa/wait_until", "args": {"condition": "map_count_reached", "minMaps": 2, "timeoutMs": 45000}},
+                {"tool": "mp_qa/wait_until", "args": {"condition": "ticks_advanced", "mapId": 1, "deltaTicks": 60, "timeoutMs": 30000}},
                 {"tool": "mp_qa/wait_until", "args": {"condition": "all_paused", "timeoutMs": 30000}},
                 {"tool": "mp_qa/status", "args": {}},
             ]
@@ -197,6 +201,7 @@ def plan_scenario(
         )
         client_steps.extend(
             [
+                {"tool": "mp_qa/wait_until", "args": {"condition": "ticks_advanced", "deltaTicks": 60, "timeoutMs": 25000}},
                 {"tool": "mp_qa/wait_until", "args": {"condition": "all_paused", "timeoutMs": 25000}},
                 {"tool": "mp_qa/leave", "args": {"waitMenuMs": 15000}},
                 {"tool": "mp_qa/join", "args": {"address": client_address, "port": port, "username": client_username, "waitPlayingMs": 30000, "minPlayers": 2}},

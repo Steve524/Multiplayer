@@ -25,6 +25,10 @@ CORE_MOD_IDS = (
     "brrainz.rimbridgeserver",
 )
 
+# RimWorld 1.7 uses RimWorld.exe (Waylith); 1.6 used RimWorldWin64.exe (Unity).
+RIMWORLD_PROCESS_NAMES = ("rimworld.exe", "rimworldwin64.exe")
+QA_PROCESS_NAMES = RIMWORLD_PROCESS_NAMES + ("gabs.exe",)
+
 # In-process stat cache: (abs_path, size, mtime_ns) -> sha256 hex
 _HASH_CACHE: dict[tuple[str, int, int], str] = {}
 
@@ -203,6 +207,14 @@ def _rimworld_version_text(rimworld_dir: Path) -> str:
     return "unknown"
 
 
+def _process_image_name(entry: str) -> str:
+    return entry.split(",", 1)[0].strip().strip('"').lower()
+
+
+def is_rimworld_process(entry: str) -> bool:
+    return _process_image_name(entry) in RIMWORLD_PROCESS_NAMES
+
+
 def _running_qa_processes() -> list[str]:
     if os.name != "nt":
         return []
@@ -215,8 +227,7 @@ def _running_qa_processes() -> list[str]:
         )
         found: list[str] = []
         for line in out.splitlines():
-            low = line.lower()
-            if "rimworldwin64.exe" in low or "gabs.exe" in low:
+            if _process_image_name(line) in QA_PROCESS_NAMES:
                 found.append(line.strip())
         return found
     except Exception:

@@ -5,12 +5,77 @@ from __future__ import annotations
 from typing import Any
 
 
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _validate_live_status(role: str, status: Any) -> list[dict[str, Any]]:
+    """Fail-closed checks ensuring a snapshot came from an active, live playing session."""
+    if not isinstance(status, dict):
+        return [{"field": role, "reason": "status must be a JSON object", "value": status}]
+
+    errors: list[dict[str, Any]] = []
+    if status.get("sessionActive") is not True:
+        errors.append({"field": f"{role}.sessionActive", "reason": "expected True (active session)", "value": status.get("sessionActive")})
+
+    program_state = status.get("programState")
+    if program_state is not None and program_state != "Playing":
+        errors.append({"field": f"{role}.programState", "reason": "expected 'Playing'", "value": program_state})
+
+    if not isinstance(status.get("desynced"), bool):
+        errors.append({"field": f"{role}.desynced", "reason": "expected bool", "value": status.get("desynced")})
+
+    if not _is_int(status.get("protocolVersion")) or status["protocolVersion"] <= 0:
+        errors.append({"field": f"{role}.protocolVersion", "reason": "expected positive int", "value": status.get("protocolVersion")})
+
+    if not isinstance(status.get("assemblyMvid"), str) or not status["assemblyMvid"].strip():
+        errors.append({"field": f"{role}.assemblyMvid", "reason": "expected non-empty string", "value": status.get("assemblyMvid")})
+
+    if not isinstance(status.get("stateDigest"), str) or not status["stateDigest"].strip():
+        errors.append({"field": f"{role}.stateDigest", "reason": "expected non-empty string", "value": status.get("stateDigest")})
+
+    for bool_field in ("asyncTime", "multifaction"):
+        if not isinstance(status.get(bool_field), bool):
+            errors.append({"field": f"{role}.{bool_field}", "reason": "expected bool", "value": status.get(bool_field)})
+
+    if not _is_int(status.get("worldTicks")) or status["worldTicks"] < 0:
+        errors.append({"field": f"{role}.worldTicks", "reason": "expected non-negative int", "value": status.get("worldTicks")})
+
+    if not _is_int(status.get("mapCount")) or status["mapCount"] < 1:
+        errors.append({"field": f"{role}.mapCount", "reason": "expected int >= 1", "value": status.get("mapCount")})
+
+    map_clocks = status.get("mapClocks")
+    if not isinstance(map_clocks, list) or len(map_clocks) == 0:
+        errors.append({"field": f"{role}.mapClocks", "reason": "expected non-empty list", "value": map_clocks})
+
+    for count_field in ("zonesCount", "wallsCount"):
+        if not _is_int(status.get(count_field)) or status[count_field] < 0:
+            errors.append({"field": f"{role}.{count_field}", "reason": "expected non-negative int", "value": status.get(count_field)})
+
+    return errors
+
+
 def compare_peers(host_status: dict[str, Any], client_status: dict[str, Any], max_tick_skew: int = 0) -> dict[str, Any]:
     """Compare Host and Client mp_qa/status snapshots for exact simulation parity."""
-    h = host_status.get("status", host_status)
-    c = client_status.get("status", client_status)
+    h = host_status.get("status", host_status) if isinstance(host_status, dict) else host_status
+    c = client_status.get("status", client_status) if isinstance(client_status, dict) else client_status
 
     diffs: list[dict[str, Any]] = []
+    diffs.extend(_validate_live_status("host", h))
+    diffs.extend(_validate_live_status("client", c))
+    if diffs:
+        return {
+            "ok": True,
+            "code": "peers_invalid_status",
+            "data": {
+                "inSync": False,
+                "diffCount": len(diffs),
+                "diffs": diffs,
+                "hostDigest": h.get("stateDigest") if isinstance(h, dict) else None,
+                "clientDigest": c.get("stateDigest") if isinstance(c, dict) else None,
+            },
+            "next": "Capture live Playing mp_qa/status snapshots from both peers before comparing.",
+        }
 
     for field in ("protocolVersion", "assemblyMvid", "asyncTime", "multifaction", "mapCount"):
         if h.get(field) != c.get(field):
