@@ -78,30 +78,60 @@ def compare_peers(host_status: dict[str, Any], client_status: dict[str, Any], ma
     }
 
 
+def _normalize_steam_id(raw: str) -> str | None:
+    cleaned = (raw or "").strip()
+    if cleaned.lower().startswith("steam:"):
+        cleaned = cleaned[len("steam:"):].strip()
+    if not cleaned or not cleaned.isascii() or not cleaned.isdigit() or int(cleaned) <= 0:
+        return None
+    return cleaned
+
+
 def create_handoff_packet(
     commit: str,
-    host_address: str,
-    port: int,
-    scenario: str,
-    parity_digest: str,
+    host_steam_id: str = "",
+    host_address: str = "",
+    port: int = 30502,
+    scenario: str = "colony_work_and_build",
+    parity_digest: str = "",
     username: str = "MpQaClient",
     expected_assertions: list[str] | None = None,
 ) -> dict[str, Any]:
     """Generate a single-shot delegate brief for a remote client peer machine."""
-    if not commit or not host_address:
+    if not commit:
         return {
             "ok": False,
             "code": "invalid_argument",
             "data": {},
-            "next": "Provide non-empty commit and host_address.",
+            "next": "Provide non-empty commit.",
         }
-    if not (1024 <= port <= 65535):
-        return {
-            "ok": False,
-            "code": "invalid_port",
-            "data": {"port": port},
-            "next": "Use a port in 1024..65535.",
-        }
+
+    use_steam = bool((host_steam_id or "").strip())
+    steam_id_clean = ""
+    if use_steam:
+        steam_id_clean = _normalize_steam_id(host_steam_id) or ""
+        if not steam_id_clean:
+            return {
+                "ok": False,
+                "code": "invalid_steam_id",
+                "data": {"hostSteamId": host_steam_id},
+                "next": "Provide a positive 64-bit Steam ID (for example '76561198012345678').",
+            }
+    else:
+        if not host_address:
+            return {
+                "ok": False,
+                "code": "invalid_argument",
+                "data": {},
+                "next": "Provide hostSteamId (recommended for two-machine QA) or hostAddress.",
+            }
+        if not (1024 <= port <= 65535):
+            return {
+                "ok": False,
+                "code": "invalid_port",
+                "data": {"port": port},
+                "next": "Use a port in 1024..65535.",
+            }
 
     assertions = expected_assertions or [
         "preflight parityDigest matches host",
@@ -110,31 +140,44 @@ def create_handoff_packet(
         "Player.log clean (zero desync, disconnect_send, error, fatal)",
     ]
 
-    packet = {
+    if use_steam:
+        endpoint_label = f"steam:{steam_id_clean}"
+        join_instruction = f"mp_qa/join(steamId='{steam_id_clean}', username='{username}', waitPlayingMs=30000)"
+        transport_rule = "Connect RimWorld through Steam only. Tailscale/T3 is only for preflight parity and returning this JSON report (never tunnels, relays, or binary transfers)."
+    else:
+        endpoint_label = f"{host_address}:{port}"
+        join_instruction = f"mp_qa/join(address='{host_address}', port={port}, username='{username}', waitPlayingMs=30000)"
+        transport_rule = "Use direct join only for local loopback testing."
+
+    packet: dict[str, Any] = {
         "schemaVersion": 1,
         "role": "client_qa_delegate",
+        "transport": "steam" if use_steam else "direct",
         "commit": commit,
         "parityDigest": parity_digest,
-        "endpoint": f"{host_address}:{port}",
+        "endpoint": endpoint_label,
         "username": username,
         "scenario": scenario,
         "assertions": assertions,
         "rules": [
             "Single-shot execution: do not send interim status chatter.",
-            "Run mp_qa_preflight first; abort immediately with diff if parityDigest mismatches.",
-            "Use mp_qa/join (waitPlayingMs=25000) and mp_qa/wait_until instead of manual polling loops.",
+            transport_rule,
+            "Run mp_qa_preflight first; if parityDigest mismatches, pull the same git commit and run mp_qa_build locally or stop and return the diff.",
+            "Use mp_qa/join (waitPlayingMs=30000) and mp_qa/wait_until instead of manual polling loops.",
             "Return exactly one JSON report matching schemaVersion=1.",
         ],
     }
+    if use_steam:
+        packet["hostSteamId"] = steam_id_clean
 
     prompt = (
         f"Execute single-shot Multiplayer client QA for commit `{commit}`.\n"
-        f"- Endpoint: `{host_address}:{port}` as `{username}`\n"
+        f"- Connection: `{endpoint_label}` as `{username}`\n"
         f"- Scenario: `{scenario}`\n"
         f"- Expected host parityDigest: `{parity_digest}`\n"
         f"Steps:\n"
-        f"1. Prepare isolated QA profile (`mp_qa_profile` prepare) and run `mp_qa_preflight(modsConfigPath=<profile>/Config/ModsConfig.xml)`; if `parityDigest` != `{parity_digest}`, stop and return the mismatch.\n"
-        f"2. Launch RimWorld with `-savedatafolder=<profile>` and call `mp_qa/join` with `address='{host_address}', port={port}, username='{username}', waitPlayingMs=25000`.\n"
+        f"1. Prepare isolated QA profile (`mp_qa_profile` prepare) and run `mp_qa_preflight(modsConfigPath=<profile>/Config/ModsConfig.xml)`; if `parityDigest` != `{parity_digest}`, stop and return the mismatch (fix mismatches by pulling commit `{commit}` and running `mp_qa_build` locally — never transfer binaries over Tailscale).\n"
+        f"2. Launch RimWorld (with Steam running) using `-savedatafolder=<profile>` and call `{join_instruction}`.\n"
         f"3. Execute client steps of scenario `{scenario}` using `mp_qa/action` and `mp_qa/wait_until`.\n"
         f"4. Capture final `mp_qa/status`, leave cleanly (`mp_qa/leave`), run `mp_qa_analyze_logs`, cleanup profile.\n"
         f"5. Reply ONCE with JSON: `{{schemaVersion:1, commit, passed, parityDigest, status, logSummary, blockers}}`."

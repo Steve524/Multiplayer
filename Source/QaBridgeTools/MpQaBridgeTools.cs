@@ -32,7 +32,7 @@ public sealed class MpQaBridgeTools
         return await WaitUntilCore(ctx, "playing_map", waitMs, null);
     }
 
-    [Tool("mp_qa/host", Description = "Host the current map or loaded replay on bindAddress:port (supports 127.0.0.1, 0.0.0.0, or Tailscale IP). Waits server-side for host_ready when waitReadyMs > 0.")]
+    [Tool("mp_qa/host", Description = "Host the current map or loaded replay over Steam P2P (steam=true, recommended for two-machine QA) or direct bindAddress:port (local loopback). Waits server-side for host_ready when waitReadyMs > 0.")]
     public static async Task<object> Host(
         IRimBridgeContext ctx,
         string username = "MpQaHost",
@@ -43,10 +43,12 @@ public sealed class MpQaBridgeTools
         bool devMode = true,
         bool desyncTraces = false,
         bool syncConfigs = true,
+        bool steam = false,
+        bool autoAcceptSteam = true,
         int waitReadyMs = 20000)
     {
         var start = await ctx.MainThread.InvokeAsync<object>(() =>
-            InvokeHarness("Host", username, bindAddress, port, asyncTime, multifaction, devMode, desyncTraces, syncConfigs));
+            InvokeHarness("Host", username, bindAddress, port, asyncTime, multifaction, devMode, desyncTraces, syncConfigs, steam, autoAcceptSteam));
 
         if (waitReadyMs <= 0 || !IsResultOk(start))
             return start;
@@ -54,17 +56,18 @@ public sealed class MpQaBridgeTools
         return await WaitUntilCore(ctx, "host_ready", waitReadyMs, null);
     }
 
-    [Tool("mp_qa/join", Description = "Join a Multiplayer host at address:port from the main menu. Waits server-side until minPlayers are Playing when waitPlayingMs > 0.")]
+    [Tool("mp_qa/join", Description = "Join a Multiplayer host from the main menu over Steam P2P (pass steamId or address='steam:<id>', recommended for two-machine QA) or direct address:port. Waits server-side until minPlayers are Playing when waitPlayingMs > 0.")]
     public static async Task<object> Join(
         IRimBridgeContext ctx,
         string address = "127.0.0.1",
         int port = 30502,
         string username = "MpQaClient",
+        string steamId = "",
         int waitPlayingMs = 25000,
         int minPlayers = 2)
     {
         var start = await ctx.MainThread.InvokeAsync<object>(() =>
-            InvokeHarness("Join", address, port, username));
+            InvokeHarness("Join", address, port, username, steamId));
 
         if (waitPlayingMs <= 0 || !IsResultOk(start))
             return start;

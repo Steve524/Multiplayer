@@ -115,10 +115,12 @@ TOOLS: list[dict[str, Any]] = [
     _tool_spec(
         "mp_qa_scenario",
         "List or plan real gameplay QA scenarios",
-        "List available real-gameplay scenarios (work/build, combat raid, async multi-map caravan, save/rejoin) or generate zero-polling mp_qa/* RimBridge step lists for host and client.",
+        "List available real-gameplay scenarios (work/build, combat raid, async multi-map caravan, save/rejoin) or generate zero-polling mp_qa/* RimBridge step lists for host and client. Two-player scenarios default to Steam P2P (transport='steam'); solo scenarios default to local loopback ('direct').",
         {
             "action": {"type": "string", "enum": ["list", "plan"]},
             "name": {"type": "string"},
+            "transport": {"type": "string", "enum": ["steam", "direct"]},
+            "hostSteamId": {"type": "string"},
             "bindAddress": {"type": "string", "default": "127.0.0.1"},
             "connectAddress": {"type": "string"},
             "port": {"type": "integer", "default": 30502},
@@ -158,10 +160,11 @@ TOOLS: list[dict[str, Any]] = [
     _tool_spec(
         "mp_qa_handoff",
         "Create or validate a single-shot remote peer QA handoff",
-        "Build a crisp single-shot delegate prompt + JSON packet for a remote peer machine or validate the peer's returned JSON report. Eliminates multi-turn chat chatter.",
+        "Build a crisp single-shot delegate prompt + JSON packet for a remote peer machine (pass hostSteamId for Steam P2P gameplay, or hostAddress for local loopback) or validate the peer's returned JSON report. Eliminates multi-turn chat chatter.",
         {
             "action": {"type": "string", "enum": ["create", "validate"]},
             "commit": {"type": "string"},
+            "hostSteamId": {"type": "string"},
             "hostAddress": {"type": "string"},
             "port": {"type": "integer", "default": 30502},
             "scenario": {"type": "string", "default": "colony_work_and_build"},
@@ -170,6 +173,7 @@ TOOLS: list[dict[str, Any]] = [
             "expectedAssertions": {"type": "array", "items": {"type": "string"}},
             "report": {"type": "object"},
             "expectedCommit": {"type": "string"},
+            "clientRequestId": {"type": "string"},
         },
         required=["action"],
         read_only=True,
@@ -311,6 +315,8 @@ class MpQaMcpServer:
         if action == "plan":
             return scenarios.plan_scenario(
                 name=str(args.get("name", "")),
+                transport=str(args["transport"]) if args.get("transport") else None,
+                host_steam_id=str(args["hostSteamId"]) if args.get("hostSteamId") else None,
                 bind_address=str(args.get("bindAddress", "127.0.0.1")),
                 connect_address=str(args["connectAddress"]) if args.get("connectAddress") else None,
                 port=int(args.get("port", 30502)),
@@ -339,6 +345,7 @@ class MpQaMcpServer:
         if action == "create":
             return peers.create_handoff_packet(
                 commit=str(args.get("commit", "")),
+                host_steam_id=str(args.get("hostSteamId", "")),
                 host_address=str(args.get("hostAddress", "")),
                 port=int(args.get("port", 30502)),
                 scenario=str(args.get("scenario", "colony_work_and_build")),

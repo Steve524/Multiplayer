@@ -55,8 +55,8 @@ Install these in `<RimWorld>\Mods\` on **every** QA machine (use the **same sour
    - **Args:** `["<abs-path-to-repo>/tools/mp-qa-mcp/server.py"]` *(use an absolute path; `server.py` resolves the repo root from its own location, while a relative path only works if your harness starts MCP servers from the repo root)*
 4. Register **GABS** (and optionally DecompilerServer / RimWorldForge) the same way, or via `RimWorldModToolbox`.
 5. **For two-machine QA:**
-   - Put both machines on the same LAN or private mesh network (e.g., Tailscale) with UDP port `30502` (or your chosen port) reachable from client to host.
-   - Link the second machine in T3 Code (T3 Connect / `t3_environment_link`) so the host agent can send one single-shot `mp_qa_handoff` delegate to the client machine.
+   - Keep **Steam running** on both machines — RimWorld connects host and client directly through Steam P2P (no port forwarding, firewall rules, or Tailscale UDP routing needed).
+   - Link the second machine in T3 Code (over Tailscale / T3 Connect / `t3_environment_link`) so the agents can verify preflight parity before launching and exchange final status + `Player.log` reports after QA.
 
 ### Option B: Any Other MCP Harness (Claude Code, Codex, Cursor, OpenCode, Antigravity)
 
