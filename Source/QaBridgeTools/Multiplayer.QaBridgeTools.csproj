@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <AssemblyName>Multiplayer.QaBridgeTools</AssemblyName>
+    <RootNamespace>Multiplayer.QaBridgeTools</RootNamespace>
+    <OutputPath>../../1.7/BridgeTools/MultiplayerQa/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <DebugType>None</DebugType>
+    <RimBridgeSdkPath Condition="'$(RimBridgeSdkPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\RimWorld\Mods\RimBridgeServer\1.7\Assemblies\RimBridgeServer.Sdk.dll</RimBridgeSdkPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="RimBridgeServer.Sdk">
+      <HintPath>$(RimBridgeSdkPath)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
