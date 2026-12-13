@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mp_qa import logs, peers, preflight, profiles, scenarios  # noqa: E402
+from unittest import mock
+
+from mp_qa import builder, logs, peers, preflight, profiles, scenarios  # noqa: E402
 from mp_qa.mcp_server import TOOLS, MpQaMcpServer, serve_stdio  # noqa: E402
 
 
@@ -108,6 +110,86 @@ class LogAnalyzerPropertyTests(unittest.TestCase):
         self.assertTrue(res["data"]["clean"])
         self.assertEqual(res["data"]["blockers"], [])
 
+    def test_default_player_log_path_prefers_17_logs_dir_with_legacy_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Neither exists -> defaults to 1.7 Logs/Player.log
+            self.assertEqual(logs.default_player_log_path(base_dir=root), root / "Logs" / "Player.log")
+
+            # Only legacy Player.log exists -> falls back to legacy
+            legacy = root / "Player.log"
+            legacy.write_text("legacy", encoding="utf-8")
+            self.assertEqual(logs.default_player_log_path(base_dir=root), legacy)
+
+            # Both exist -> prefers 1.7 Logs/Player.log
+            rw17 = root / "Logs" / "Player.log"
+            rw17.parent.mkdir(parents=True, exist_ok=True)
+            rw17.write_text("rw17", encoding="utf-8")
+            self.assertEqual(logs.default_player_log_path(base_dir=root), rw17)
+
+    def test_specific_categories_not_swallowed_by_leading_error_token_and_exceptions_caught(self) -> None:
+        cases = [
+            (
+                "disconnect_send",
+                "2026-12-12 17:52:12.881  INFO [UnityDebug] MpServerLog Error: SendRaw() called with invalid connection state (127.0.0.1:52052): Disconnected",
+            ),
+            (
+                "mod_mismatch",
+                "2026-12-12 17:52:12.881 ERROR [Verse] Client join rejected: NoMatchAsSets",
+            ),
+            (
+                "mod_mismatch",
+                "2026-12-12 17:52:12.881  INFO [Verse] Multiplayer: Mod mismatch window open (RW version match: True, Mod list diff: None, Files match: False, Config sync enabled: True, Configs match: True)",
+            ),
+            (
+                "desync",
+                "2026-12-12 17:52:12.881 ERROR [Multiplayer] Desynced on tick 14256",
+            ),
+            (
+                "harmony",
+                "2026-12-12 17:52:12.881 ERROR [Harmony] HarmonyException: Failed to patch",
+            ),
+            (
+                "error",
+                "System.InvalidOperationException: Sequence contains no elements",
+            ),
+            (
+                "error",
+                "System.Exception: sync failed",
+            ),
+            (
+                "error",
+                "Exception: failed to load",
+            ),
+            (
+                "error",
+                "Root level exception in Update(): something failed",
+            ),
+        ]
+        for expected_cat, line in cases:
+            res = logs.analyze_log_text(line)
+            self.assertFalse(res["data"]["clean"], f"missed blocker for {expected_cat}: {line}")
+            self.assertEqual(res["data"]["blockers"], [expected_cat], f"wrong category for: {line}")
+            self.assertEqual(res["data"]["counts"][expected_cat], 1)
+
+
+class ProcessGuardTests(unittest.TestCase):
+    def test_rimworld_process_detection_covers_17_and_16_only(self) -> None:
+        self.assertTrue(preflight.is_rimworld_process('"RimWorld.exe","1234","Console","1","500,000 K"'))
+        self.assertTrue(preflight.is_rimworld_process('"RimWorldWin64.exe","5678","Console","1","500,000 K"'))
+        self.assertFalse(preflight.is_rimworld_process('"gabs.exe","99","Console","1","20,000 K"'))
+        self.assertFalse(preflight.is_rimworld_process('"RimWorldEditor.exe","55","Console","1","20,000 K"'))
+
+    def test_build_refuses_when_rimworld_17_or_16_is_running(self) -> None:
+        for proc_line in (
+            '"RimWorld.exe","1234","Console","1","500,000 K"',
+            '"RimWorldWin64.exe","5678","Console","1","500,000 K"',
+        ):
+            with mock.patch.object(builder, "_running_qa_processes", return_value=[proc_line]):
+                res = builder.build_multiplayer(ROOT.parents[1], allow_running_game=False)
+                self.assertFalse(res["ok"])
+                self.assertEqual(res["code"], "game_running")
+
 
 class PeerComparisonPropertyTests(unittest.TestCase):
     @staticmethod
@@ -116,6 +198,8 @@ class PeerComparisonPropertyTests(unittest.TestCase):
         mc0 = rng.randint(100, 50000)
         mc1 = rng.randint(100, 50000)
         return {
+            "sessionActive": True,
+            "programState": "Playing",
             "protocolVersion": 65,
             "assemblyMvid": "18d03114-4d2d-438f-91bf-5fdf3f14ab65",
             "asyncTime": True,
@@ -148,13 +232,46 @@ class PeerComparisonPropertyTests(unittest.TestCase):
             a = self._make_status(rng)
             b = json.loads(json.dumps(a))
             b["desynced"] = True
-            self.assertFalse(peers.compare_peers(a, b)["data"]["inSync"])
+            desync_res = peers.compare_peers(a, b)
+            self.assertFalse(desync_res["data"]["inSync"])
+            self.assertEqual(desync_res["code"], "peers_diverged")
+            self.assertTrue(any(d["field"] == "desynced" for d in desync_res["data"]["diffs"]))
 
             c = json.loads(json.dumps(a))
             skew = rng.randint(1, 500)
             c["worldTicks"] += skew
             self.assertFalse(peers.compare_peers(a, c, max_tick_skew=0)["data"]["inSync"])
             self.assertTrue(peers.compare_peers(a, c, max_tick_skew=skew)["data"]["inSync"])
+
+    def test_empty_and_inactive_main_menu_snapshots_fail_closed(self) -> None:
+        empty_res = peers.compare_peers({}, {})
+        self.assertFalse(empty_res["data"]["inSync"])
+        self.assertEqual(empty_res["code"], "peers_invalid_status")
+
+        main_menu = {
+            "sessionActive": False,
+            "programState": "Entry",
+            "protocolVersion": 65,
+            "assemblyMvid": "18d03114-4d2d-438f-91bf-5fdf3f14ab65",
+            "asyncTime": None,
+            "multifaction": None,
+            "mapCount": 0,
+            "desynced": None,
+            "worldTicks": None,
+            "mapClocks": None,
+            "zonesCount": 0,
+            "wallsCount": 0,
+            "stateDigest": "a" * 64,
+        }
+        menu_res = peers.compare_peers(main_menu, dict(main_menu))
+        self.assertFalse(menu_res["data"]["inSync"])
+        self.assertEqual(menu_res["code"], "peers_invalid_status")
+
+        valid = self._make_status(random.Random(1))
+        blank_digest = dict(valid, stateDigest="")
+        self.assertFalse(peers.compare_peers(blank_digest, dict(blank_digest))["data"]["inSync"])
+        missing_desync = dict(valid, desynced=None)
+        self.assertFalse(peers.compare_peers(missing_desync, dict(missing_desync))["data"]["inSync"])
 
 
 class ProfileAndMcpServerTests(unittest.TestCase):
@@ -243,6 +360,41 @@ class ProfileAndMcpServerTests(unittest.TestCase):
             res = scenarios.plan_scenario(name)
             self.assertTrue(res["ok"], f"scenario {name} failed to plan")
             self.assertGreater(len(res["data"]["hostSteps"]), 0)
+
+    def test_colony_work_and_build_requires_tick_progress_before_walls_and_pause(self) -> None:
+        plan = scenarios.plan_scenario("colony_work_and_build")["data"]
+        for side in ("hostSteps", "clientSteps"):
+            conditions = [
+                step["args"]["condition"]
+                for step in plan[side]
+                if step["tool"] == "mp_qa/wait_until"
+            ]
+            self.assertIn("ticks_advanced", conditions, f"{side} missing ticks_advanced gate")
+            self.assertLess(
+                conditions.index("ticks_advanced"),
+                conditions.index("walls_built"),
+                f"{side} must wait for ticks_advanced before walls_built",
+            )
+            self.assertLess(
+                conditions.index("walls_built"),
+                conditions.index("all_paused"),
+                f"{side} must wait for walls_built before all_paused",
+            )
+
+    def test_two_player_client_scenarios_require_tick_progress_before_all_paused(self) -> None:
+        raid_client = scenarios.plan_scenario("combat_raid")["data"]["clientSteps"]
+        raid_waits = [s["args"] for s in raid_client if s["tool"] == "mp_qa/wait_until"]
+        raid_conds = [w["condition"] for w in raid_waits]
+        self.assertEqual(raid_conds, ["hostiles_present", "ticks_advanced", "all_paused"])
+
+        caravan_client = scenarios.plan_scenario("two_player_async_caravan")["data"]["clientSteps"]
+        caravan_waits = [s["args"] for s in caravan_client if s["tool"] == "mp_qa/wait_until"]
+        self.assertEqual([w["condition"] for w in caravan_waits], ["map_count_reached", "ticks_advanced", "all_paused"])
+        self.assertEqual(caravan_waits[1]["mapId"], 1)
+
+        rejoin_client = scenarios.plan_scenario("save_rejoin_parity")["data"]["clientSteps"]
+        rejoin_waits = [s["args"] for s in rejoin_client if s["tool"] == "mp_qa/wait_until"]
+        self.assertEqual([w["condition"] for w in rejoin_waits], ["ticks_advanced", "all_paused"])
 
 
 if __name__ == "__main__":

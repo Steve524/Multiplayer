@@ -28,13 +28,13 @@ Every scenario drives **real native synced Multiplayer commands** (no mocked syn
 ## Walkthrough: Solo QA (1 Machine)
 
 1. **Build & test:** Call `mp_qa_build(version="1.7", configuration="Release", includeQaBridge=true, runTests=true)`.
-   - Refuses automatically if `RimWorldWin64.exe` is running and locking DLLs.
+   - Refuses automatically if `RimWorld.exe` (1.7) or `RimWorldWin64.exe` (1.6) is running and locking DLLs.
 2. **Prepare isolated profile:** Call `mp_qa_profile(action="prepare", profileName="mp-qa-host")`.
    - Creates `%TEMP%\mp-qa-profiles\mp-qa-host` with a clean `ModsConfig.xml` (`brrainz.harmony`, `ludeon.rimworld`, `rwmt.multiplayer`, `brrainz.rimbridgeserver`). Your normal saves and mod list are never modified.
 3. **Preflight check:** Call `mp_qa_preflight(modsConfigPath="<profile>/Config/ModsConfig.xml")`.
    - Confirms RimWorld version, DLL SHA-256 hashes, and warns on local+Workshop duplicates.
 4. **Launch & drive gameplay:**
-   - Start RimWorld with the `launchArgs` returned by `mp_qa_profile` (`RimWorldWin64.exe -savedatafolder=<profileDir>`, or a GABS profile configured with that launch arg), then attach GABS with `games_connect`.
+   - Start RimWorld with the `launchArgs` returned by `mp_qa_profile` (`RimWorld.exe -savedatafolder=<profileDir>` on 1.7, or a GABS profile configured with that launch arg), then attach GABS with `games_connect`.
    - Call `mp_qa_scenario(action="plan", name="solo_smoke")` to get the exact ordered `mp_qa/*` tool calls.
    - Execute each step via GABS `games_call_tool`. Calls like `mp_qa/quicktest`, `mp_qa/host`, and `mp_qa/wait_until` block inside RimWorld until ready.
 5. **Verify & clean up:**
