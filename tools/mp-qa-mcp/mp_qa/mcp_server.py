@@ -158,7 +158,7 @@ TOOLS: list[dict[str, Any]] = [
     _tool_spec(
         "mp_qa_handoff",
         "Create or validate a single-shot remote peer QA handoff",
-        "Build a crisp single-shot delegate prompt + JSON packet for a remote peer (e.g. Matts_Heater) or validate the peer's returned JSON report. Eliminates multi-turn chat chatter.",
+        "Build a crisp single-shot delegate prompt + JSON packet for a remote peer machine or validate the peer's returned JSON report. Eliminates multi-turn chat chatter.",
         {
             "action": {"type": "string", "enum": ["create", "validate"]},
             "commit": {"type": "string"},

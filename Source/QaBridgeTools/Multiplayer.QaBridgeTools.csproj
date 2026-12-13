@@ -11,7 +11,9 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     <DebugType>None</DebugType>
-    <RimBridgeSdkPath Condition="'$(RimBridgeSdkPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\RimWorld\Mods\RimBridgeServer\1.7\Assemblies\RimBridgeServer.Sdk.dll</RimBridgeSdkPath>
+    <RimWorldDir Condition="'$(RimWorldDir)' == '' and '$(RIMWORLD_DIR)' != ''">$(RIMWORLD_DIR)</RimWorldDir>
+    <RimWorldDir Condition="'$(RimWorldDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\RimWorld</RimWorldDir>
+    <RimBridgeSdkPath Condition="'$(RimBridgeSdkPath)' == ''">$(RimWorldDir)\Mods\RimBridgeServer\1.7\Assemblies\RimBridgeServer.Sdk.dll</RimBridgeSdkPath>
   </PropertyGroup>
 
   <ItemGroup>

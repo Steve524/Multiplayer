@@ -1,6 +1,8 @@
 # Multiplayer QA Protocol
 
-Fast, repeatable, real-gameplay QA for RimWorld 1.7 Multiplayer — solo or two-machine (`Old-God` host + `Matts_Heater` client).
+Fast, repeatable, real-gameplay QA for RimWorld 1.7 Multiplayer — solo or two-machine (host + client).
+
+New to this stack? Start with [`INSTALL.md`](INSTALL.md) and [`HOW-TO.md`](HOW-TO.md).
 
 ## Architecture
 
@@ -18,7 +20,7 @@ Register as a project-local stdio MCP server (no packages to install):
 {
   "mp-qa": {
     "command": "python",
-    "args": ["tools/mp-qa-mcp/server.py"]
+    "args": ["<abs-path-to-repo>/tools/mp-qa-mcp/server.py"]
   }
 }
 ```
@@ -31,7 +33,8 @@ In T3 Code, add it via `t3_mcp_server_update` on both host and client machines.
    - Close RimWorld first (`mp_qa_build` guards against locked DLLs).
    - Builds `1.7` Release + `QaBridgeTools` and runs `Source/Tests`.
 2. **Isolated profile (`mp_qa_profile`)**
-   - `prepare` creates a clean `-savedatafolder` under `%TEMP%\mp-qa-profiles\<name>` with the exact QA `ModsConfig.xml`. Normal saves and OpenWorld setups stay untouched.
+   - `prepare` creates a clean `-savedatafolder` under `%TEMP%\mp-qa-profiles\<name>` with the exact QA `ModsConfig.xml`. Your normal saves and mod list stay untouched.
+   - Launch RimWorld using the returned `launchArgs` (`RimWorldWin64.exe -savedatafolder=<profileDir>`, or a GABS profile passing that arg), then attach GABS via `games_connect`.
 3. **Parity gate (`mp_qa_preflight` → `mp_qa_compare_manifests`)**
    - Pass `modsConfigPath=<profile>/Config/ModsConfig.xml` to `mp_qa_preflight` so parity verifies the exact mod list RimWorld will launch with (RimWorld version, active mod order, **local vs Workshop mod sources**, and 1.7 DLL SHA-256 hashes).
    - Launch RimWorld only when `compatible: true` (matching `parityDigest`).

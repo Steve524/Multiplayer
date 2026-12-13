@@ -87,7 +87,7 @@ def create_handoff_packet(
     username: str = "MpQaClient",
     expected_assertions: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Generate a single-shot delegate brief for a remote peer (e.g. Matts_Heater)."""
+    """Generate a single-shot delegate brief for a remote client peer machine."""
     if not commit or not host_address:
         return {
             "ok": False,

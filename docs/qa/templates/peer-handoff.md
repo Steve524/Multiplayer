@@ -1,6 +1,6 @@
 # Single-Shot Peer QA Handoff Template
 
-Generate this with `mp_qa_handoff(action="create", ...)` and send it in **one** delegate call to the client machine (e.g. `Matts_Heater`).
+Generate this with `mp_qa_handoff(action="create", ...)` and send it in **one** delegate call to the client peer machine.
 
 ## Prompt Payload
 

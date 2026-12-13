@@ -1,7 +1,7 @@
 """Isolated RimWorld QA profile staging & cleanup.
 
 Uses a dedicated -savedatafolder directory so QA never mutates or hashes the
-player's normal saves, ModsConfig.xml, or OpenWorld setup.
+player's normal saves, ModsConfig.xml, or other mod setups.
 """
 
 from __future__ import annotations
