@@ -19,7 +19,7 @@ Set up everything needed to run automated, real-gameplay RimWorld 1.7 Multiplaye
 
 ## 2. Required RimWorld Mods
 
-Install these in `<RimWorld>\Mods\` on **every** QA machine (use the **same source** — either local or Workshop — on both host and client, or RimWorld's `NoMatchAsSets` check will reject the join):
+Install these on **every** QA machine (if a join later fails with `NoMatchAsSets`, run `mp_qa_compare_manifests` to diagnose mod differences):
 
 1. **Harmony** (`brrainz.harmony`) — RimWorld 1.7 compatible release.
 2. **Multiplayer** (`rwmt.multiplayer`) — clone this repository with submodules into `<RimWorld>\Mods\Multiplayer`:
@@ -34,7 +34,7 @@ Install these in `<RimWorld>\Mods\` on **every** QA machine (use the **same sour
 
 | Server | Required? | Purpose | Source |
 |---|---|---|---|
-| **`mp-qa`** | **Required** | Preflight parity, build/test, isolated `-savedatafolder` profiles, real gameplay scenario plans, peer digest diff, fast `Player.log` analysis, single-shot handoffs | Included in this repo (`tools/mp-qa-mcp/server.py`) |
+| **`mp-qa`** | **Required** | Build/test, isolated `-savedatafolder` profiles, real gameplay scenario plans, passive peer handoffs, peer digest diff, fast `Player.log` analysis, on-demand preflight diagnostics | Included in this repo (`tools/mp-qa-mcp/server.py`) |
 | **GABS** | **Required** for live game | Connects your LLM harness to RimBridgeServer inside RimWorld (`games_call_tool`) | [Steve524/GABS](https://github.com/Steve524/GABS) |
 | **DecompilerServer** | Optional | Decompile vanilla RimWorld C# before patching or diagnosing desyncs | [Steve524/DecompilerServer](https://github.com/Steve524/DecompilerServer) |
 | **RimWorldForge** | Optional | Def search and XML validation | [Steve524/RimWorldForge](https://github.com/Steve524/RimWorldForge) |
@@ -56,7 +56,7 @@ Install these in `<RimWorld>\Mods\` on **every** QA machine (use the **same sour
 4. Register **GABS** (and optionally DecompilerServer / RimWorldForge) the same way, or via `RimWorldModToolbox`.
 5. **For two-machine QA:**
    - Keep **Steam running** on both machines — RimWorld connects host and client directly through Steam P2P (no port forwarding, firewall rules, or Tailscale UDP routing needed).
-   - Link the second machine in T3 Code (over Tailscale / T3 Connect / `t3_environment_link`) so the agents can verify preflight parity before launching and exchange final status + `Player.log` reports after QA.
+   - Link the second machine in T3 Code (over Tailscale / T3 Connect / `t3_environment_link`) so the host agent can hand off startup/join to the passive client peer and collect its final status + `Player.log` report (and compare manifests only if joining fails).
 
 ### Option B: Any Other MCP Harness (Claude Code, Codex, Cursor, OpenCode, Antigravity)
 

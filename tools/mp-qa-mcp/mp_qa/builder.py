@@ -113,5 +113,5 @@ def build_multiplayer(
             "steps": steps,
             "dllManifest": dlls,
         },
-        "next": "Run mp_qa_preflight on both peers to verify parityDigest before launch.",
+        "next": "Prepare isolated QA profile (mp_qa_profile) and launch RimWorld.",
     }

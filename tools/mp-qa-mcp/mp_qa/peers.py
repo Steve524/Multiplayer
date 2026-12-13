@@ -134,7 +134,6 @@ def create_handoff_packet(
             }
 
     assertions = expected_assertions or [
-        "preflight parityDigest matches host",
         "both players reach Playing with desynced=false",
         "stateDigest matches host after gameplay scenario",
         "Player.log clean (zero desync, disconnect_send, error, fatal)",
@@ -143,7 +142,7 @@ def create_handoff_packet(
     if use_steam:
         endpoint_label = f"steam:{steam_id_clean}"
         join_instruction = f"mp_qa/join(steamId='{steam_id_clean}', username='{username}', waitPlayingMs=30000)"
-        transport_rule = "Connect RimWorld through Steam only. Tailscale/T3 is only for preflight parity and returning this JSON report (never tunnels, relays, or binary transfers)."
+        transport_rule = "Connect RimWorld through Steam only. Tailscale/T3 is only for low-level handoff and returning reports (never tunnels, relays, or binary transfers)."
     else:
         endpoint_label = f"{host_address}:{port}"
         join_instruction = f"mp_qa/join(address='{host_address}', port={port}, username='{username}', waitPlayingMs=30000)"
@@ -151,7 +150,7 @@ def create_handoff_packet(
 
     packet: dict[str, Any] = {
         "schemaVersion": 1,
-        "role": "client_qa_delegate",
+        "role": "passive_client_peer",
         "transport": "steam" if use_steam else "direct",
         "commit": commit,
         "parityDigest": parity_digest,
@@ -160,34 +159,42 @@ def create_handoff_packet(
         "scenario": scenario,
         "assertions": assertions,
         "rules": [
-            "Single-shot execution: do not send interim status chatter.",
+            "Passive peer only: never call mp_qa/action, never control pawns, speeds, blueprints, raids, or caravans. The host drives all gameplay.",
+            "Launch RimWorld and join first. Do NOT run mp_qa_preflight or block on mod-source/DLL differences before attempting to connect.",
+            "Only run mp_qa_preflight as a diagnostic if mp_qa/join fails to connect.",
+            "Use read-only mp_qa/wait_until from the scenario plan to wait passively while the host drives gameplay.",
             transport_rule,
-            "Run mp_qa_preflight first; if parityDigest mismatches, pull the same git commit and run mp_qa_build locally or stop and return the diff.",
-            "Use mp_qa/join (waitPlayingMs=30000) and mp_qa/wait_until instead of manual polling loops.",
-            "Return exactly one JSON report matching schemaVersion=1.",
+            "Return compact JSON matching schemaVersion=1.",
         ],
     }
     if use_steam:
         packet["hostSteamId"] = steam_id_clean
 
+    rejoin_note = (
+        " For `save_rejoin_parity`, run `mp_qa/leave` and re-join after `all_paused`."
+        if scenario == "save_rejoin_parity"
+        else ""
+    )
     prompt = (
-        f"Execute single-shot Multiplayer client QA for commit `{commit}`.\n"
+        f"Act as a passive Multiplayer client peer for commit `{commit}`.\n"
         f"- Connection: `{endpoint_label}` as `{username}`\n"
-        f"- Scenario: `{scenario}`\n"
-        f"- Expected host parityDigest: `{parity_digest}`\n"
+        f"- Scenario: `{scenario}` (driven entirely by the host)\n"
+        f"Rules:\n"
+        f"- Launch RimWorld and connect FIRST. Do NOT run `mp_qa_preflight` or stop for Harmony/mod-source/DLL differences before joining — if you can connect, it is fine.\n"
+        f"- Passive peer only: NEVER call `mp_qa/action` or control pawns, speeds, blueprints, raids, or caravans. Just start up, join, wait passively via read-only `mp_qa/wait_until`, and send back reports.\n"
         f"Steps:\n"
-        f"1. Prepare isolated QA profile (`mp_qa_profile` prepare) and run `mp_qa_preflight(modsConfigPath=<profile>/Config/ModsConfig.xml)`; if `parityDigest` != `{parity_digest}`, stop and return the mismatch (fix mismatches by pulling commit `{commit}` and running `mp_qa_build` locally — never transfer binaries over Tailscale).\n"
-        f"2. Launch RimWorld (with Steam running) using `-savedatafolder=<profile>` and call `{join_instruction}`.\n"
-        f"3. Execute client steps of scenario `{scenario}` using `mp_qa/action` and `mp_qa/wait_until`.\n"
-        f"4. Capture final `mp_qa/status`, leave cleanly (`mp_qa/leave`), run `mp_qa_analyze_logs`, cleanup profile.\n"
-        f"5. Reply ONCE with JSON: `{{schemaVersion:1, commit, passed, parityDigest, status, logSummary, blockers}}`."
+        f"1. Prepare isolated QA profile (`mp_qa_profile` prepare), launch RimWorld (with Steam running) using `-savedatafolder=<profile>`, and attach GABS (`games_connect`).\n"
+        f"2. Join immediately via `{join_instruction}`. ONLY if joining fails, run `mp_qa_preflight(modsConfigPath=<profile>/Config/ModsConfig.xml)` and `mp_qa_analyze_logs`, clean up the profile, and return the failure report with the preflight manifest.\n"
+        f"3. Once `Playing`, wait passively using the scenario's read-only `mp_qa/wait_until` steps while the host drives all gameplay.{rejoin_note}\n"
+        f"4. Capture final `mp_qa/status`, leave cleanly (`mp_qa/leave`), run `mp_qa_analyze_logs`, and clean up the profile (`mp_qa_profile` cleanup).\n"
+        f"5. Reply with JSON: `{{schemaVersion:1, commit, passed, status, logSummary, blockers}}`."
     )
 
     return {
         "ok": True,
         "code": "handoff_created",
         "data": {"packet": packet, "delegatePrompt": prompt},
-        "next": "Send delegatePrompt in one delegate call to the peer machine and wait for its single JSON result.",
+        "next": "Send delegatePrompt to the peer machine; the peer only launches, joins, sits passively while the host drives gameplay, and returns its JSON report.",
     }
 
 

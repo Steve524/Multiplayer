@@ -55,8 +55,8 @@ def _tool_spec(
 TOOLS: list[dict[str, Any]] = [
     _tool_spec(
         "mp_qa_preflight",
-        "Run QA preflight and build parity manifest",
-        "Inspect git HEAD, RimWorld version, .NET SDK, active ModsConfig.xml, local-vs-Workshop mod sources, 1.7 DLL SHA-256 hashes, running RimWorld/GABS processes, and compute parityDigest. Read-only; run before launching RimWorld.",
+        "Diagnostic preflight and parity manifest",
+        "Diagnostic tool: inspect git HEAD, RimWorld version, .NET SDK, active ModsConfig.xml, local-vs-Workshop mod sources, 1.7 DLL SHA-256 hashes, running RimWorld/GABS processes, and compute parityDigest. Read-only; run only if peers fail to connect or desync (do not gate game launch on it).",
         {
             "repoDir": {"type": "string"},
             "rimworldDir": {"type": "string"},
@@ -69,8 +69,8 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool_spec(
         "mp_qa_compare_manifests",
-        "Compare Host and Client preflight manifests",
-        "Compare two mp_qa_preflight results (host and client) for RimWorld version, active mod list/order, local-vs-Workshop source parity, and DLL hash parity. Read-only.",
+        "Compare Host and Client diagnostic manifests",
+        "Diagnostic tool: compare two mp_qa_preflight results (host and client) for RimWorld version, active mod list/order, local-vs-Workshop source parity, and DLL hash parity when peers fail to connect or desync. Read-only.",
         {
             "host": {"type": "object"},
             "client": {"type": "object"},
@@ -115,7 +115,7 @@ TOOLS: list[dict[str, Any]] = [
     _tool_spec(
         "mp_qa_scenario",
         "List or plan real gameplay QA scenarios",
-        "List available real-gameplay scenarios (work/build, combat raid, async multi-map caravan, save/rejoin) or generate zero-polling mp_qa/* RimBridge step lists for host and client. Two-player scenarios default to Steam P2P (transport='steam'); solo scenarios default to local loopback ('direct').",
+        "List available real-gameplay scenarios (work/build, combat raid, async multi-map caravan, save/rejoin) or generate zero-polling mp_qa/* RimBridge step lists. The host drives all gameplay; the client peer only connects, sits passively, and returns status. Two-player scenarios default to Steam P2P (transport='steam'); solo scenarios default to local loopback ('direct').",
         {
             "action": {"type": "string", "enum": ["list", "plan"]},
             "name": {"type": "string"},
@@ -159,8 +159,8 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool_spec(
         "mp_qa_handoff",
-        "Create or validate a single-shot remote peer QA handoff",
-        "Build a crisp single-shot delegate prompt + JSON packet for a remote peer machine (pass hostSteamId for Steam P2P gameplay, or hostAddress for local loopback) or validate the peer's returned JSON report. Eliminates multi-turn chat chatter.",
+        "Create or validate a passive remote peer QA handoff",
+        "Build a lightweight delegate prompt + JSON packet for a passive remote client peer (launches RimWorld, joins over Steam P2P or direct loopback, sits idle while the host drives all gameplay, and returns status/logs) or validate the peer's returned JSON report.",
         {
             "action": {"type": "string", "enum": ["create", "validate"]},
             "commit": {"type": "string"},
