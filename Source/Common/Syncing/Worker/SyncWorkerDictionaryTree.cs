@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -13,32 +14,53 @@ public class SyncWorkerDictionaryTree : SyncWorkerDictionary
 {
     protected readonly List<SyncWorkerEntry> implicitEntries = [];
     protected readonly List<SyncWorkerEntry> interfaceEntries = [];
+    private readonly ConcurrentDictionary<Type, SyncWorkerEntry?> resolvedCache = new();
 
-    public SyncWorkerEntry GetOrAddEntry(Type type, bool isImplicit = false, bool shouldConstruct = false)
+    internal void InvalidateCache() => resolvedCache.Clear();
+
+    protected override SyncWorkerEntry AddExplicit(Type type, bool shouldConstruct = false)
     {
-        if (explicitEntries.TryGetValue(type, out SyncWorkerEntry explicitEntry)) {
-            return explicitEntry;
+        resolvedCache.Clear();
+        return base.AddExplicit(type, shouldConstruct);
+    }
+
+    private SyncWorkerEntry GetOrAddExplicitEntry(Type type, bool shouldConstruct)
+    {
+        if (explicitEntries.TryGetValue(type, out var entry)) {
+            if (shouldConstruct)
+                entry.shouldConstruct = true;
+            return entry;
         }
 
-        if (!isImplicit) {
-            return AddExplicit(type, shouldConstruct);
+        return AddExplicit(type, shouldConstruct);
+    }
+
+    private SyncWorkerEntry GetOrAddInterfaceEntry(Type type, bool shouldConstruct)
+    {
+        var interfaceEntry = interfaceEntries.FirstOrDefault(i => i.type == type);
+
+        if (interfaceEntry == null) {
+            interfaceEntry = new SyncWorkerEntry(type, shouldConstruct) { owner = this };
+            interfaceEntries.Add(interfaceEntry);
+            resolvedCache.Clear();
+        } else if (shouldConstruct) {
+            interfaceEntry.shouldConstruct = true;
         }
 
-        if (type.IsInterface) {
-            var interfaceEntry = interfaceEntries.FirstOrDefault(i => i.type == type);
+        return interfaceEntry;
+    }
 
-            if (interfaceEntry == null) {
-                interfaceEntry = new SyncWorkerEntry(type, shouldConstruct);
-                interfaceEntries.Add(interfaceEntry);
-            }
-
-            return interfaceEntry;
-        }
-
+    internal SyncWorkerEntry GetOrAddImplicitEntry(Type type, bool shouldConstruct)
+    {
         var entry = implicitEntries.FirstOrDefault(i => i.type == type);
+        if (entry != null && shouldConstruct)
+            entry.shouldConstruct = true;
+
         Stack<SyncWorkerEntry> toRemove = new Stack<SyncWorkerEntry>();
 
         foreach (var e in implicitEntries) {
+            if (e == entry)
+                continue;
 
             if (type.IsAssignableFrom(e.type) || e.type.IsAssignableFrom(type)) {
                 if (entry != null) {
@@ -51,8 +73,9 @@ public class SyncWorkerDictionaryTree : SyncWorkerDictionary
         }
 
         if (entry == null) {
-            entry = new SyncWorkerEntry(type, shouldConstruct);
+            entry = new SyncWorkerEntry(type, shouldConstruct) { owner = this };
             implicitEntries.Add(entry);
+            resolvedCache.Clear();
             return entry;
         }
 
@@ -60,7 +83,25 @@ public class SyncWorkerDictionaryTree : SyncWorkerDictionary
             implicitEntries.Remove(e);
         }
 
+        resolvedCache.Clear();
         return entry;
+    }
+
+    public SyncWorkerEntry GetOrAddEntry(Type type, bool isImplicit = false, bool shouldConstruct = false)
+    {
+        if (explicitEntries.TryGetValue(type, out SyncWorkerEntry explicitEntry)) {
+            return explicitEntry;
+        }
+
+        if (!isImplicit) {
+            return AddExplicit(type, shouldConstruct);
+        }
+
+        if (type.IsInterface) {
+            return GetOrAddInterfaceEntry(type, shouldConstruct);
+        }
+
+        return GetOrAddImplicitEntry(type, shouldConstruct);
     }
 
     public void Add<T>(SyncWorkerDelegate<T> action, bool isImplicit = false, bool shouldConstruct = false)
@@ -80,21 +121,31 @@ public class SyncWorkerDictionaryTree : SyncWorkerDictionary
         if (explicitEntries.TryGetValue(type, out syncWorkerEntry))
             return true;
 
-        foreach (var e in implicitEntries) {
-            syncWorkerEntry = e.GetClosest(type);
+        if (resolvedCache.TryGetValue(type, out syncWorkerEntry!))
+            return syncWorkerEntry != null;
 
-            if (syncWorkerEntry != null)
-                return true;
+        syncWorkerEntry = ResolveImplicitOrInterface(type)!;
+        resolvedCache[type] = syncWorkerEntry;
+        return syncWorkerEntry != null;
+    }
+
+    private SyncWorkerEntry? ResolveImplicitOrInterface(Type type)
+    {
+        for (int i = 0; i < implicitEntries.Count; i++)
+        {
+            var match = implicitEntries[i].GetClosest(type);
+            if (match != null)
+                return match;
         }
 
-        foreach (var e in interfaceEntries) {
-            syncWorkerEntry = e.GetClosest(type);
-
-            if (syncWorkerEntry != null)
-                return true;
+        for (int i = 0; i < interfaceEntries.Count; i++)
+        {
+            var match = interfaceEntries[i].GetClosest(type);
+            if (match != null)
+                return match;
         }
 
-        return false;
+        return null;
     }
 
     public override IEnumerator<SyncWorkerEntry> GetEnumerator()
@@ -128,9 +179,12 @@ public class SyncWorkerDictionaryTree : SyncWorkerDictionary
         var tree = new SyncWorkerDictionaryTree();
 
         foreach (var t in trees) {
-            tree.explicitEntries.AddRange(t.explicitEntries);
-            tree.implicitEntries.AddRange(t.implicitEntries);
-            tree.interfaceEntries.AddRange(t.interfaceEntries);
+            foreach (var (type, entry) in t.explicitEntries)
+                entry.CopyWorkersInto(tree.GetOrAddExplicitEntry(type, entry.shouldConstruct));
+            foreach (var entry in t.implicitEntries)
+                entry.CopyImplicitInto(tree);
+            foreach (var entry in t.interfaceEntries)
+                entry.CopyWorkersInto(tree.GetOrAddInterfaceEntry(entry.type, entry.shouldConstruct));
         }
 
         return tree;

@@ -18,8 +18,13 @@ public class SyncWorkerEntry
     private List<SyncWorkerDelegate> syncWorkers;
     private List<SyncWorkerEntry> subclasses = [];
     private SyncWorkerEntry? parent;
+    internal SyncWorkerDictionaryTree? owner;
 
     public int SyncWorkerCount => syncWorkers.Count;
+
+    private static readonly MethodInfo AddGenericMethodDefinition = typeof(SyncWorkerEntry)
+        .GetMethods()
+        .First(m => m.Name == nameof(Add) && m.IsGenericMethodDefinition);
 
     public SyncWorkerEntry(Type type, bool shouldConstruct = false)
     {
@@ -27,13 +32,8 @@ public class SyncWorkerEntry
         syncWorkers = new List<SyncWorkerDelegate>();
         this.shouldConstruct = shouldConstruct;
 
-        if (type != typeof(object)) {
-            var delegateType = typeof(SyncWorkerDelegate<>).MakeGenericType(type);
-            addGenericMethod = typeof(SyncWorkerEntry)
-                .GetMethods()
-                .First(m => m.Name == nameof(Add) && m.IsGenericMethodDefinition)
-                .MakeGenericMethod(type);
-        }
+        if (type != typeof(object))
+            addGenericMethod = AddGenericMethodDefinition.MakeGenericMethod(type);
     }
 
     public SyncWorkerEntry(SyncWorkerEntry other)
@@ -95,30 +95,107 @@ public class SyncWorkerEntry
     public bool Invoke(SyncWorker worker, ref object? obj)
     {
         parent?.Invoke(worker, ref obj);
+        int start = worker switch
+        {
+            ReadingSyncWorker r => r.Reader.Position,
+            WritingSyncWorker w => w.Writer.Position,
+            _ => 0
+        };
 
         for (int i = 0; i < syncWorkers.Count; i++) {
             if (syncWorkers[i](worker, ref obj))
                 return true;
 
             if (worker is ReadingSyncWorker reader) {
-                reader.Reset();
+                reader.Reader.Seek(start);
             } else if (worker is WritingSyncWorker writer) {
-                writer.Reset();
+                writer.Writer.SetLength(start);
             }
         }
 
         return false;
     }
 
+    internal void CopyWorkersInto(SyncWorkerEntry target)
+    {
+        if (shouldConstruct)
+            target.shouldConstruct = true;
+        target.syncWorkers.AddRange(syncWorkers);
+    }
+
+    internal void CopyImplicitInto(SyncWorkerDictionaryTree target)
+    {
+        var entry = target.GetOrAddImplicitEntry(type, shouldConstruct);
+        CopyWorkersInto(entry);
+        foreach (var child in subclasses)
+            child.CopyImplicitInto(target);
+    }
+
+    private void NotifyStructureChanged()
+    {
+        var root = this;
+        while (root.parent != null)
+            root = root.parent;
+        root.owner?.InvalidateCache();
+    }
+
     public void Add(SyncWorkerEntry other)
     {
-        SyncWorkerEntry newEntry = Add(other.type, other, other.shouldConstruct);
-        newEntry.subclasses = other.subclasses;
+        if (other.type == type)
+        {
+            if (other.shouldConstruct)
+                shouldConstruct = true;
+            syncWorkers.AddRange(other.syncWorkers);
+            foreach (var sub in other.subclasses)
+                Add(sub);
+            NotifyStructureChanged();
+            return;
+        }
+
+        if (type.IsAssignableFrom(other.type))
+        {
+            for (int i = 0; i < subclasses.Count; i++)
+            {
+                if (subclasses[i].type.IsAssignableFrom(other.type))
+                {
+                    subclasses[i].Add(other);
+                    return;
+                }
+            }
+
+            for (int i = subclasses.Count - 1; i >= 0; i--)
+            {
+                if (other.type.IsAssignableFrom(subclasses[i].type))
+                {
+                    var child = subclasses[i];
+                    subclasses.RemoveAt(i);
+                    other.Add(child);
+                }
+            }
+
+            other.owner = null;
+            other.parent = this;
+            subclasses.Add(other);
+            NotifyStructureChanged();
+            return;
+        }
+
+        SyncWorkerEntry? newEntry = Add(other.type, parent, other.shouldConstruct);
+        if (newEntry != null)
+        {
+            newEntry.syncWorkers.AddRange(other.syncWorkers);
+            foreach (var sub in other.subclasses)
+                newEntry.Add(sub);
+            NotifyStructureChanged();
+        }
     }
 
     public SyncWorkerEntry? Add(Type toAddType, bool toAddConstruct = false)
     {
-        return Add(toAddType, null, toAddConstruct);
+        var res = Add(toAddType, null, toAddConstruct);
+        if (res != null)
+            NotifyStructureChanged();
+        return res;
     }
 
     private SyncWorkerEntry? Add(Type toAddType, SyncWorkerEntry? toAddParent, bool toAddConstruct)
@@ -135,7 +212,10 @@ public class SyncWorkerEntry
         {
             if (toAddParent != null) {
                 List<SyncWorkerEntry> parentSubclasses = toAddParent.subclasses;
-                SyncWorkerEntry newEntry = new SyncWorkerEntry(toAddType, toAddConstruct);
+                SyncWorkerEntry newEntry = new SyncWorkerEntry(toAddType, toAddConstruct)
+                {
+                    parent = toAddParent
+                };
 
                 parent = newEntry;
                 newEntry.subclasses.Add(this);
@@ -149,6 +229,7 @@ public class SyncWorkerEntry
 
                 // Make this into parent
                 type = toAddType;
+                addGenericMethod = toAddType != typeof(object) ? AddGenericMethodDefinition.MakeGenericMethod(toAddType) : null!;
                 shouldConstruct = toAddConstruct;
                 syncWorkers = [];
                 subclasses = [newEntry];
@@ -164,7 +245,23 @@ public class SyncWorkerEntry
             for (int i = 0; i < subclasses.Count; i++) {
                 SyncWorkerEntry? res = subclasses[i].Add(toAddType, this, toAddConstruct);
                 if (res != null)
+                {
+                    // Reparent any remaining sibling subclasses that belong under the newly inserted intermediate node
+                    if (res.parent == this)
+                    {
+                        for (int j = subclasses.Count - 1; j >= 0; j--)
+                        {
+                            var sibling = subclasses[j];
+                            if (sibling != res && toAddType.IsAssignableFrom(sibling.type))
+                            {
+                                subclasses.RemoveAt(j);
+                                res.Add(sibling);
+                            }
+                        }
+                    }
+
                     return res;
+                }
             }
 
             // Make into new child of this

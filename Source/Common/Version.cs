@@ -9,7 +9,8 @@ namespace Multiplayer.Common
         public const int GravshipCutsceneProtocol = 60;
         public const int ArchonexusProtocol = 61;
         public const int ViewedMapTickRateProtocol = 63;
-        public const int Protocol = 64;
+        // Inherited sync workers now include fields omitted by some registration orders.
+        public const int Protocol = 65;
 
         public static readonly string? GitHash = Assembly.GetExecutingAssembly()
             .GetCustomAttributes<AssemblyMetadataAttribute>()

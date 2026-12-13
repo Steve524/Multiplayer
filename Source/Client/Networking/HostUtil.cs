@@ -107,10 +107,13 @@ namespace Multiplayer.Client
             Multiplayer.GameComp.timeControl = settings.timeControl;
         }
 
-        private static async Task<GameDataSnapshot> CreateGameData()
+        private static Task<GameDataSnapshot> CreateGameData()
         {
-            await LongEventTask.ContinueInLongEvent("MpSaving", false);
-            return SaveLoad.CreateGameDataSnapshot(SaveLoad.SaveAndReload(), Multiplayer.GameComp.multifaction);
+            return LongEventTask.RunInLongEvent(
+                () => SaveLoad.CreateGameDataSnapshot(SaveLoad.SaveAndReload(), Multiplayer.GameComp.multifaction),
+                "MpSaving",
+                false
+            );
         }
 
         private static void SetupGameFromSingleplayer()
