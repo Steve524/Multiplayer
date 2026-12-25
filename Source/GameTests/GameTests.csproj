@@ -36,6 +36,7 @@
         <Using Include="CsCheck.Gen" Alias="Gen" />
         <Reference Include="$(RimWorldDir)\Assembly-CSharp.dll" />
         <Reference Include="$(RimWorldDir)\UnityStubs.dll" />
+        <Reference Include="$(RimWorldDir)\com.rlabrecque.steamworks.net.dll" />
         <Publicize Include="Assembly-CSharp;Multiplayer" />
     </ItemGroup>
 
