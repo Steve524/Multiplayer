@@ -111,7 +111,7 @@ namespace Multiplayer.Client.Util
                         && inst.operand is MethodBase f
                         && (cur = f.Name) != null
                         && cur.StartsWith("<")
-                        && cur.After('>').CharacterCount('_') == 3)
+                        && cur.After('>').Count(c => c == '_') == 3) // Verse's CharacterCount would load the whole UI
                     {
                         if (cur.Contains(LambdaMethodInfix))
                             return int.Parse(cur.After('>').Substring(LambdaMethodInfix.Length).Until('_'));
