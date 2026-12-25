@@ -231,8 +231,10 @@ namespace Multiplayer.Client
             }
             catch
             {
-                // Callers only leave a context they entered
+                // Callers only leave a context they entered. Random numbers used up to here don't count.
+                var unchangedRandState = randState;
                 PostContext();
+                randState = unchangedRandState;
                 throw;
             }
         }

@@ -86,5 +86,10 @@ internal sealed class HeadlessGame : IDisposable
     }
 
     private static bool Skip() => false;
-    private static bool Sky() => SkyThrows ? throw new InvalidTimeZoneException() : false;
+    private static bool Sky()
+    {
+        if (!SkyThrows) return false;
+        Rand.Int.ToString(); // Use a random number first
+        throw new InvalidTimeZoneException();
+    }
 }

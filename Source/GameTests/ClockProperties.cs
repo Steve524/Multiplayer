@@ -55,12 +55,13 @@ public class ClockProperties
     [Test]
     public void AContextThatFailsToOpenChangesNothing()
     {
-        Gen.Select(Gen.Int[0, 1_000_000], Gen.Int[0, 1_000_000], Gen.Int[0, 3]).Sample((world, mapTicks, depth) =>
+        Gen.Select(Gen.Int[0, 1_000_000], Gen.Int[0, 1_000_000], Gen.Int[0, 3], Gen.UInt).Sample((world, mapTicks, depth, seed) =>
         {
             using var game = new HeadlessGame();
             game.Clock.ticksGameInt = world;
             var time = MP.game.asyncTimeComps[0];
             time.mapTicks = mapTicks;
+            time.randState = seed;
 
             for (int i = 0; i < depth; i++) time.PreContext();
             int randDepth = Rand.stateStack.Count;
@@ -70,6 +71,7 @@ public class ClockProperties
             HeadlessGame.SkyThrows = false;
 
             Assert.That(Rand.stateStack.Count, Is.EqualTo(randDepth));
+            Assert.That(time.randState, Is.EqualTo((ulong)seed));
             Assert.That(game.Clock.ticksGameInt, Is.EqualTo(depth == 0 ? world : mapTicks));
             for (int i = 0; i < depth; i++) time.PostContext();
             Assert.That(game.Clock.ticksGameInt, Is.EqualTo(world));
