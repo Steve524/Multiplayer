@@ -21,5 +21,9 @@
       <HintPath>$(RimBridgeSdkPath)</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityStubs">
+      <HintPath>$(RimWorldDir)\UnityStubs.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 </Project>

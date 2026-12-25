@@ -1,10 +1,13 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using RimBridgeServer.Sdk;
+using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Multiplayer.QaBridgeTools;
 
@@ -131,6 +134,64 @@ public sealed class MpQaBridgeTools
 
             return InvokeHarness("RunAction", action, args);
         });
+
+    [Tool("mp_qa/mouse", Description = "Feed the game's own input with mouse steps, one per frame: 'move X Y', 'down', 'up', 'rightdown', 'rightup', 'wait MS', separated by ';'. For drag and drop and held-button painting, which rimworld/click_ui_point can't reach. The real mouse isn't used, so it works in the background. X and Y are window pixels from the top left.")]
+    public static async Task<object> Mouse(IRimBridgeContext ctx, string steps)
+    {
+        var at = Vector2.zero;
+        var parsed = new List<(Action run, int waitMs)>();
+        foreach (var step in steps.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(s => s.Split(' ')))
+            switch (step)
+            {
+                case ["wait", var ms]:
+                    parsed.Add((null, Math.Clamp(int.Parse(ms), 0, 5000)));
+                    break;
+                case ["move", var x, var y]:
+                    var (left, top) = (int.Parse(x), int.Parse(y));
+                    // The game counts Y from the bottom
+                    parsed.Add((() => InputSystem.QueueMouseMove(at = new Vector2(left, Screen.height - 1 - top)), 0));
+                    break;
+                case ["down" or "up" or "rightdown" or "rightup"]:
+                    var button = step[0].StartsWith("right") ? 1 : 0;
+                    var pressed = step[0].EndsWith("down");
+                    parsed.Add((() => InputSystem.QueueMouseButton(button, pressed, at), 0));
+                    break;
+                default:
+                    return new { ok = false, code = "unknown_step", message = $"Unknown step '{string.Join(" ", step)}'." };
+            }
+
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await ctx.MainThread.InvokeAsync<object>(() =>
+        {
+            var hand = new GameObject("MpQaMouse").AddComponent<MouseHand>();
+            hand.StartCoroutine(hand.Play(parsed, done));
+            return null;
+        });
+        await done.Task;
+        return new { ok = true, code = "sent", message = $"Sent {parsed.Count} steps." };
+    }
+
+    private sealed class MouseHand : MonoBehaviour
+    {
+        public IEnumerator Play(List<(Action run, int waitMs)> steps, TaskCompletionSource done)
+        {
+            foreach (var (run, waitMs) in steps)
+            {
+                if (run == null)
+                {
+                    yield return new WaitForSecondsRealtime(waitMs / 1000f);
+                    continue;
+                }
+
+                // The game reads the mouse right after this point, and forgets a press when the frame ends
+                yield return new WaitForEndOfFrame();
+                run();
+            }
+
+            Destroy(gameObject);
+            done.SetResult();
+        }
+    }
 
     [Tool("mp_qa/wait_until", Description = "Block server-side until a condition is met (main_menu, playing_map, host_ready, players_playing, ticks_advanced, all_paused, walls_built, caravan_session_open, caravan_active, caravan_arrived, map_count_reached, hostiles_present, desynced) or timeoutMs expires. Use deltaTicks for relative ticks_advanced waits.")]
     public static Task<object> WaitUntil(

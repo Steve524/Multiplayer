@@ -66,6 +66,7 @@ You can compose custom tests beyond the 5 built-in scenarios using `mp_qa/action
 
 - **`mp_qa/action` actions:** `set_speed` (`Paused`/`Normal`/`Fast`/`Superfast`/`Ultrafast`/`Hyperspeed`, optional `mapId`), `unforbid_supplies`, `place_stockpile`, `place_blueprint`, `draft_toggle`, `trigger_raid`, `caravan_start`, `caravan_dispatch`, `caravan_settle`, `save`, `load_replay`.
 - **`mp_qa/wait_until` conditions:** `main_menu`, `playing_map`, `host_ready`, `players_playing`, `ticks_advanced` (pass `deltaTicks` for relative ticks), `all_paused`, `walls_built`, `caravan_session_open`, `caravan_active`, `caravan_arrived`, `map_count_reached`, `hostiles_present`, `desynced`.
+- **`mp_qa/mouse` steps:** `move X Y; down; move X Y; up`, one per frame, for drag and drop and held-button painting (ritual roles, schedule hours) that `rimworld/click_ui_point` can't reach. The real mouse stays free.
 
 ## Troubleshooting
 
