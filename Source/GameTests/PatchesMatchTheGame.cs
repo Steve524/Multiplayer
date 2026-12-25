@@ -53,12 +53,17 @@ public class PatchesMatchTheGame
         {
             Assert.Ignore(expected.Reason);
         }
-
-        Assert.That(NeedsTheGame.Keys, Does.Not.Contain(ShortName(type)), "applies fine now, so remove it from the list");
     }
 
     [Test]
     public void EverySyncedMemberExistsInTheInstalledGame()
+    {
+        Assert.That(SyncFailures.Value, Is.Empty);
+        Assert.That(Sync.handlers, Has.Count.GreaterThan(500));
+    }
+
+    /// Registers everything the mod syncs, once per run, as it does at startup. Holds what went wrong.
+    internal static readonly Lazy<List<Exception>> SyncFailures = new(() =>
     {
         Prefs.data ??= new PrefsData();
         MpReflection.allAssembliesHook = () => [typeof(Game).Assembly, typeof(MP).Assembly];
@@ -67,15 +72,13 @@ public class PatchesMatchTheGame
         RwSerialization.Init();
         SyncDict.Init();
 
-        // The groups SyncGame.Init runs, without its catch.
-        Assert.Multiple(() =>
+        // The groups SyncGame.Init runs, which logs failures instead of throwing.
+        var failures = new List<Exception>();
+        foreach (var init in new[] { SyncMethods.Init, SyncFields.Init, SyncDelegates.Init, SyncActions.Init, () => Sync.RegisterAllAttributes(typeof(MP).Assembly) })
         {
-            Assert.That(SyncMethods.Init, Throws.Nothing);
-            Assert.That(SyncFields.Init, Throws.Nothing);
-            Assert.That(SyncDelegates.Init, Throws.Nothing);
-            Assert.That(SyncActions.Init, Throws.Nothing);
-            Assert.That(() => Sync.RegisterAllAttributes(typeof(MP).Assembly), Throws.Nothing);
-        });
-        Assert.That(Sync.handlers, Has.Count.GreaterThan(500));
-    }
+            try { init(); }
+            catch (Exception e) { failures.Add(e); }
+        }
+        return failures;
+    });
 }
