@@ -199,7 +199,8 @@ namespace Multiplayer.Client
                     if (assignments == null) return null;
 
                     var ritual = ReadSync<Precept_Ritual>(data); // todo handle ritual becoming null?
-                    return new PawnRitualRoleSelectionWidget(assignments, ritual, assignments.session.data.target, assignments.session.data.outcome);
+                    return WithRoleGroups<PawnRitualRoleSelectionWidget, RitualRole>(
+                        new PawnRitualRoleSelectionWidget(assignments, ritual, assignments.session.data.target, assignments.session.data.outcome));
                 }
             },
             {
@@ -394,7 +395,8 @@ namespace Multiplayer.Client
                     if (assignments == null) return null;
 
                     var ritual = ReadSync<PsychicRitualDef>(data); // todo handle ritual becoming null?
-                    return new PawnPsychicRitualRoleSelectionWidget(ritual, assignments.session.candidatePool, assignments);
+                    return WithRoleGroups<PawnPsychicRitualRoleSelectionWidget, PsychicRitualRoleDef>(
+                        new PawnPsychicRitualRoleSelectionWidget(ritual, assignments.session.candidatePool, assignments));
                 }
             },
             {
@@ -423,5 +425,17 @@ namespace Multiplayer.Client
 
             #endregion
         };
+
+        // Vanilla fills this shared list while it draws the dialog, but assigning a role reads it.
+        // A command also runs for players who have another ritual or no dialog open.
+        internal static TWidget WithRoleGroups<TWidget, TRole>(TWidget widget)
+            where TWidget : PawnRoleSelectionWidgetBase<TRole>
+            where TRole : class, ILordJobRole
+        {
+            var groups = PawnRoleSelectionWidgetBase<TRole>.rolesGroupedTmp;
+            groups.Clear();
+            groups.AddRange(widget.assignments.RoleGroups());
+            return widget;
+        }
 	}
 }
