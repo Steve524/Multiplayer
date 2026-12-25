@@ -45,9 +45,8 @@ namespace Multiplayer.Client.Networking
         protected override void OnClose(ServerDisconnectPacket? goodbye)
         {
             if (goodbye.HasValue) Send(goodbye.Value);
-            // TODO this should probably include SteamNetworking.CloseP2PSessionWithUser to free up any leftover
-            //   resources in the Steam API. The API docs are not clear whether the connection is closed instantly, or
-            //   are the queued packets sent.
+            // Do not call SteamNetworking.CloseP2PSessionWithUser here: on server-initiated disconnects
+            // it tears down the session immediately and can drop the queued reliable goodbye packet.
         }
 
         public override string ToString() => $"SteamP2P ({remoteId}:{username})";
@@ -55,12 +54,26 @@ namespace Multiplayer.Client.Networking
 
     public class SteamClientConn : SteamBaseConn, ITickableConnection
     {
+        private static ushort lastRecvChannel;
+
         public SteamClientConn(CSteamID remoteId, string username) : base(remoteId, RandomChannelId(), 0)
         {
             ChangeState(new ClientSteamState(this, username));
         }
 
-        static ushort RandomChannelId() => (ushort)new Random().Next();
+        // Channel 0 is reserved for client -> server traffic; keep the client receive channel non-zero
+        // and distinct from the previous connection so a reconnect never collides with the host's stale channel.
+        static ushort RandomChannelId()
+        {
+            ushort channel;
+            do
+            {
+                channel = (ushort)new Random().Next(1, ushort.MaxValue + 1);
+            } while (channel == lastRecvChannel);
+
+            lastRecvChannel = channel;
+            return channel;
+        }
 
         public void Tick()
         {
@@ -70,6 +83,15 @@ namespace Multiplayer.Client.Networking
                 if (State == ConnectionStateEnum.Disconnected) return;
                 if (packet.remote == remoteId) HandleReceiveRaw(packet.data, packet.reliable);
             }
+        }
+
+        protected override void OnClose(ServerDisconnectPacket? goodbye)
+        {
+            base.OnClose(goodbye);
+            // Client teardown never sends a ServerDisconnectPacket (goodbye is null), so closing the
+            // Steam P2P session immediately is safe and releases local Steamworks P2P state.
+            if (SteamManager.Initialized)
+                SteamNetworking.CloseP2PSessionWithUser(remoteId);
         }
 
         public override void OnError(EP2PSessionError error)
@@ -95,6 +117,8 @@ namespace Multiplayer.Client.Networking
         public override void OnError(EP2PSessionError error)
         {
             OnDisconnect();
+            if (SteamManager.Initialized)
+                SteamNetworking.CloseP2PSessionWithUser(remoteId);
         }
 
         public override void OnKeepAliveArrived(bool idMatched)
@@ -131,6 +155,17 @@ namespace Multiplayer.Client.Networking
                 var playerManager = server.playerManager;
                 var player = playerManager.Players
                     .FirstOrDefault(p => p.conn is SteamBaseConn conn && conn.remoteId == packet.remote);
+
+                if (packet.joinPacket && player?.conn is SteamBaseConn existingConn &&
+                    packet.channel != 0 && existingConn.sendChannel != packet.channel)
+                {
+                    ServerLog.Log(
+                        $"Replacing stale Steam connection for {packet.remote} (channel {existingConn.sendChannel} -> {packet.channel})");
+                    if (existingConn.sendChannel != 0)
+                        SteamNetworking.CloseP2PChannelWithUser(existingConn.remoteId, existingConn.sendChannel);
+                    playerManager.SetDisconnected(existingConn, MpDisconnectReason.ClientLeft);
+                    player = null;
+                }
 
                 if (packet.joinPacket && player == null)
                 {

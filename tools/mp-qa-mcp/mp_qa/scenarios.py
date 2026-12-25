@@ -136,7 +136,9 @@ def plan_scenario(
     if key in ("solo_smoke", "colony_work_and_build"):
         host_steps.extend(
             [
-                {"tool": "mp_qa/action", "args": {"action": "unforbid_supplies", "limit": 12}},
+                # Quicktest maps spawn ~55+ forbidden haulables (ordered by thingIDNumber); a small limit
+                # like 12 can leave starting WoodLog stacks forbidden and stall blueprint construction.
+                {"tool": "mp_qa/action", "args": {"action": "unforbid_supplies", "limit": 1000}},
                 {"tool": "mp_qa/action", "args": {"action": "place_stockpile", "width": 3, "height": 3}},
                 {"tool": "mp_qa/action", "args": {"action": "place_blueprint", "defName": "Wall", "stuffDefName": "WoodLog", "count": 2}},
                 {"tool": "mp_qa/action", "args": {"action": "draft_toggle", "drafted": True}},
