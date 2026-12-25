@@ -83,6 +83,8 @@ internal sealed class HeadlessGame : IDisposable
             [typeof(Map), typeof(Faction), typeof(bool)]), prefix: skip);
         Stubs.Patch(AccessTools.Method(typeof(Multiplayer.Client.Factions.FactionExtensions), "PopFaction", [typeof(Map)]), prefix: skip);
         Stubs.Patch(AccessTools.PropertyGetter(typeof(Map), nameof(Map.ParentFaction)), prefix: skip);
+        foreach (var play in AccessTools.GetDeclaredMethods(typeof(Verse.Sound.SoundStarter)).Where(m => m.Name == "PlayOneShotOnCamera"))
+            Stubs.Patch(play, prefix: skip);
     }
 
     private static bool Skip() => false;
