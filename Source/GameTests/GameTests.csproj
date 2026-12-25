@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+      Runs the mod's game-side code against the installed RimWorld 1.7, without starting the game.
+      "python tools/check.py" builds and runs them. Alone: dotnet test Source/GameTests -c Release -p:RimWorldVersion=1.7
+    -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <LangVersion>12</LangVersion>
+        <IsPackable>false</IsPackable>
+        <!-- Lets the built tests run directly, which skips the test host. "dotnet test" still works. -->
+        <OutputType>Exe</OutputType>
+        <EnableNUnitRunner>true</EnableNUnitRunner>
+        <!-- Reference assemblies leave out the internals these tests reach. -->
+        <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
+        <RimWorldDir Condition="'$(RimWorldDir)' == ''">$(RIMWORLD_DIR)</RimWorldDir>
+        <RimWorldDir Condition="'$(RimWorldDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\RimWorld</RimWorldDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.3.2" />
+        <PackageReference Include="NUnit" Version="4.4.0" />
+        <PackageReference Include="NUnit3TestAdapter" Version="5.2.0" />
+        <PackageReference Include="CsCheck" Version="4.9.1" />
+        <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="all" />
+        <PackageReference Include="Lib.Harmony" Version="$(MultiplayerHarmonyVersion)" />
+        <!-- The real assemblies below replace these reference-only ones. -->
+        <PackageReference Include="Krafs.Rimworld.Ref" Version="$(RimWorldRefVersion)" ExcludeAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Client\Multiplayer.csproj" />
+        <ProjectReference Include="..\Common\Common.csproj" />
+        <Using Include="NUnit.Framework" />
+        <Using Include="CsCheck.Gen" Alias="Gen" />
+        <Reference Include="$(RimWorldDir)\Assembly-CSharp.dll" />
+        <Reference Include="$(RimWorldDir)\UnityStubs.dll" />
+        <Publicize Include="Assembly-CSharp;Multiplayer" />
+    </ItemGroup>
+
+    <!--
+      The game's own runtime skips access checks, .NET doesn't. Running against the publicized copies gives the mod
+      the same freedom here. Everything else the game ships is found next to it.
+    -->
+    <Target Name="UsePublicizedAssemblies" AfterTargets="Build">
+        <ItemGroup>
+            <PublicizedAssembly Include="@(ReferencePath)" Condition="'%(Filename)' == 'Assembly-CSharp' or '%(Filename)' == 'Multiplayer'" />
+            <GameDependency Include="$(RimWorldDir)\*.dll" Exclude="$(RimWorldDir)\Assembly-CSharp.dll;$(RimWorldDir)\0Harmony.dll;$(RimWorldDir)\System.*.dll;$(RimWorldDir)\Microsoft.*.dll;$(RimWorldDir)\coreclr.dll;$(RimWorldDir)\clr*.dll;$(RimWorldDir)\host*.dll;$(RimWorldDir)\mscor*.dll;$(RimWorldDir)\netstandard.dll" />
+        </ItemGroup>
+        <Copy SourceFiles="@(PublicizedAssembly)" DestinationFolder="$(OutDir)" />
+        <!-- Patching behaves differently between Harmony versions, so use the installed one. -->
+        <Copy SourceFiles="$(RimWorldDir)\Mods\Harmony\1.7\Assemblies\0Harmony.dll" DestinationFolder="$(OutDir)" />
+        <Copy SourceFiles="@(GameDependency)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" ContinueOnError="true" />
+    </Target>
+
+</Project>

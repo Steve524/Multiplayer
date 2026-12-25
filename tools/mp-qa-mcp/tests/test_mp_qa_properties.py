@@ -265,6 +265,16 @@ class ProfileAndMcpServerTests(unittest.TestCase):
         self.assertEqual(packet["role"], "passive_client_peer")
         self.assertNotIn("preflight parityDigest matches host", packet["assertions"])
 
+    def test_build_scenarios_unforbid_all_initial_quicktest_supplies(self) -> None:
+        for name in ("solo_smoke", "colony_work_and_build"):
+            res = scenarios.plan_scenario(name, host_steam_id="76561198012345678")
+            self.assertTrue(res["ok"])
+            unforbid_step = next(
+                s for s in res["data"]["hostSteps"]
+                if s["tool"] == "mp_qa/action" and s["args"].get("action") == "unforbid_supplies"
+            )
+            self.assertGreaterEqual(unforbid_step["args"]["limit"], 200)
+
     def test_steam_handoff_rejects_non_numeric_steam_id(self) -> None:
         bad = peers.create_handoff_packet(commit="abc1234", host_steam_id="not-a-steam-id", parity_digest="a" * 64)
         self.assertFalse(bad["ok"])

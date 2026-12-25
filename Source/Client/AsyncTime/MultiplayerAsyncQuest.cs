@@ -91,11 +91,13 @@ namespace Multiplayer.Client.Comp
             if (Multiplayer.Client == null) return;
             if (!Multiplayer.GameComp.asyncTime) return;
 
-            __state = MultiplayerAsyncQuest.TryGetCachedQuestMap(__instance);
-            __state?.PreContext();
+            // Set the state last so the finalizer never leaves a context that wasn't entered
+            var comp = MultiplayerAsyncQuest.TryGetCachedQuestMap(__instance);
+            comp?.PreContext();
+            __state = comp;
         }
 
-        static void Postfix(AsyncTimeComp __state) => __state?.PostContext();
+        static void Finalizer(AsyncTimeComp __state) => __state?.PostContext();
     }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.Accept))]
@@ -108,11 +110,12 @@ namespace Multiplayer.Client.Comp
             //Make sure quest is accepted and async time is enabled and there are parts to this quest
             if (__instance.State != QuestState.NotYetAccepted || !Multiplayer.GameComp.asyncTime || __instance.parts == null) return;
 
-            __state = MultiplayerAsyncQuest.CacheQuest(__instance);
-            __state?.PreContext();
+            var comp = MultiplayerAsyncQuest.CacheQuest(__instance);
+            comp?.PreContext();
+            __state = comp;
         }
 
-        static void Postfix(AsyncTimeComp __state) => __state?.PostContext();
+        static void Finalizer(AsyncTimeComp __state) => __state?.PostContext();
     }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.End))]

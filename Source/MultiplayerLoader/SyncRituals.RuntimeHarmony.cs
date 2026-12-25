@@ -29,7 +29,7 @@ public static partial class SyncRituals
             runtimeSyncMethods.Add((widgetType, method), sync);
 
             // The closed generic method is the runtime target for each concrete widget.
-            var target = AccessTools.Method(widgetType, method);
+            var target = AccessTools.Method(widgetType, method).GetDeclaredMember();
             if (runtimePatchedMethods.Add(target))
                 runtimeHarmony.Patch(target, prefix: new HarmonyMethod(typeof(SyncRituals), nameof(RuntimePrefix)));
         }

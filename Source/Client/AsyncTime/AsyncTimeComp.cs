@@ -206,7 +206,9 @@ namespace Multiplayer.Client
             map.glowGrid.GlowGridUpdate_First();
         }
 
-        private TimeSnapshot? prevTime;
+        // Contexts of the same map can nest, for example when a quest ends during the map's tick.
+        // Each level must restore its own time, or the world is left running on the map's clock.
+        private readonly Stack<TimeSnapshot?> prevTimes = new();
 
         public void PreContext()
         {
@@ -216,19 +218,30 @@ namespace Multiplayer.Client
                     : Multiplayer.WorldComp.spectatorFaction,
                 force: true);
 
-            prevTime = TimeSnapshot.GetAndSetFromMap(map);
+            prevTimes.Push(TimeSnapshot.GetAndSetFromMap(map));
             SimulationCaches.InvalidateFrameKeyed();
 
             Rand.PushState();
             Rand.StateCompressed = randState;
 
-            // Reset the effects of SkyManager.SkyManagerUpdate
-            map.skyManager.curSkyGlowInt = map.skyManager.CurrentSkyTarget().glow;
+            try
+            {
+                // Reset the effects of SkyManager.SkyManagerUpdate
+                map.skyManager.curSkyGlowInt = map.skyManager.CurrentSkyTarget().glow;
+            }
+            catch
+            {
+                // Callers only leave a context they entered. Random numbers used up to here don't count.
+                var unchangedRandState = randState;
+                PostContext();
+                randState = unchangedRandState;
+                throw;
+            }
         }
 
         public void PostContext()
         {
-            prevTime?.Set();
+            prevTimes.Pop()?.Set();
 
             randState = Rand.StateCompressed;
             Rand.PopState();

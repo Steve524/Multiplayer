@@ -119,16 +119,9 @@ public class ClientLoadingState(ConnectionBase connection) : ClientBaseState(con
         Multiplayer.session.remoteTickUntil = tickUntil;
         TickPatch.serverFrozen = serverFrozen;
 
-        int syncInfos = data.ReadInt32();
-        var initialOpinions = new List<ClientSyncOpinion>(syncInfos);
-        for (int i = 0; i < syncInfos; i++)
-        {
-            // The server caches the same raw opinions it forwards in Server_SyncInfo.
-            var packet = new ServerSyncInfoPacket { rawSyncOpinion = data.ReadPrefixedBytes() };
-            initialOpinions.Add(ClientSyncOpinion.FromNet(packet.SyncOpinion));
-        }
+        var initialOpinions = ReadInitialOpinions(data);
 
-        Log.Message(syncInfos > 0
+        Log.Message(initialOpinions.Count > 0
             ? $"Initial sync opinions: {initialOpinions.First().startTick}...{initialOpinions.Last().startTick}"
             : "No initial sync opinions");
 
@@ -150,5 +143,19 @@ public class ClientLoadingState(ConnectionBase connection) : ClientBaseState(con
         var loadingMs = watch.ElapsedMilliseconds;
         Log.Message($"Loaded game in {loadingMs}ms");
         connection.ChangeState(ConnectionStateEnum.ClientPlaying);
+    }
+
+    internal static List<ClientSyncOpinion> ReadInitialOpinions(ByteReader data)
+    {
+        int count = data.ReadInt32();
+        var opinions = new List<ClientSyncOpinion>();
+        for (int i = 0; i < count; i++)
+        {
+            // The server caches the same raw opinions it forwards in Server_SyncInfo.
+            var packet = new ServerSyncInfoPacket { rawSyncOpinion = data.ReadPrefixedBytes() };
+            opinions.Add(ClientSyncOpinion.FromNet(packet.SyncOpinion));
+        }
+
+        return opinions;
     }
 }

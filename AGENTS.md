@@ -62,14 +62,13 @@ The most common defect is a change that works on the path you tested and is miss
 ## Verifying
 
 ```powershell
-cd Source
-dotnet build Multiplayer.sln -c Release   # writes straight into this mod's Assemblies\ and AssembliesCustom\
-dotnet test Tests/Tests.csproj            # NUnit, Common only
+python tools/check.py   # builds the 1.7 mod into 1.7\ and runs every test, side by side
 ```
 
 - Needs .NET SDK 10. If `dotnet` on PATH is older, use `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`.
 - Build output lands in the live mod folder. No copy step.
-- Tests cover `Common` only; they can't catch Client or Harmony regressions.
+- `Source/Tests` covers `Common`. `Source/GameTests` runs Client code against the installed RimWorld 1.7 without starting it: every patch class and synced member must still match the game. It can't load defs or maps.
+- A fixed bug gets a test for the rule it broke. Put the bug back once and watch the test fail.
 - Every Client change gets an in-game check through `gabs`: close the game, build, start it, host a session (Server browser → Host → pick a save), and read `Player.log` for desync warnings as well as errors.
 - For fast solo or two-machine (host + client) real-gameplay QA, see [`docs/qa/INSTALL.md`](docs/qa/INSTALL.md), [`docs/qa/HOW-TO.md`](docs/qa/HOW-TO.md), and [`docs/qa/PROTOCOL.md`](docs/qa/PROTOCOL.md) using `tools/mp-qa-mcp/server.py` (`mp_qa_*`) and the `mp_qa/*` RimBridge companion (`Source/QaBridgeTools`).
 - Keep in-game runs short. Long soak tests only when asked.
@@ -94,7 +93,8 @@ Design notes for a feature go in `docs/<feature>.md`. Keep them short: what, why
 | `Source/Common/` | Shared client and server code, no RimWorld references. Builds `MultiplayerCommon.dll`. Networking, command serialization, server loop, `Version.cs` |
 | `Source/Server/` | Standalone dedicated server |
 | `Source/MultiplayerLoader/` | Loader shim |
-| `Source/Tests/`, `Source/TestsOnMono/` | NUnit tests against `Common` |
+| `Source/Tests/`, `Source/TestsOnMono/` | NUnit tests against `Common`. Properties use CsCheck |
+| `Source/GameTests/` | Client code against the installed game, headless. 1.7 only, not in the solution |
 | `Defs/`, `Textures/`, `Languages/` | Mod content. `Languages` is a submodule |
 
 ## Taste
