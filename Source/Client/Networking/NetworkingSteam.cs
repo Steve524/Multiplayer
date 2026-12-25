@@ -54,7 +54,12 @@ namespace Multiplayer.Client.Networking
 
     public class SteamClientConn : SteamBaseConn, ITickableConnection
     {
+        private const float HostTimeoutSeconds = 20f;
+        private const float MaxFrameSeconds = 0.1f;
+
         private static ushort lastRecvChannel;
+
+        private float silentSeconds;
 
         public SteamClientConn(CSteamID remoteId, string username) : base(remoteId, RandomChannelId(), 0)
         {
@@ -81,8 +86,17 @@ namespace Multiplayer.Client.Networking
             {
                 // Note: receive can lead to disconnection
                 if (State == ConnectionStateEnum.Disconnected) return;
-                if (packet.remote == remoteId) HandleReceiveRaw(packet.data, packet.reliable);
+                if (packet.remote != remoteId) continue;
+                silentSeconds = 0;
+                HandleReceiveRaw(packet.data, packet.reliable);
             }
+
+            // Steam doesn't report a host whose game restarted, as it still accepts our packets. A running server sends
+            // to playing clients all the time, but not to those still joining.
+            if (State != ConnectionStateEnum.ClientPlaying) return;
+            // Our own long frames (saving, loading) say nothing about the host
+            silentSeconds += Math.Min(UnityEngine.Time.unscaledDeltaTime, MaxFrameSeconds);
+            if (silentSeconds > HostTimeoutSeconds) OnError(EP2PSessionError.k_EP2PSessionErrorTimeout);
         }
 
         protected override void OnClose(ServerDisconnectPacket? goodbye)
@@ -194,11 +208,11 @@ namespace Multiplayer.Client.Networking
                 {
                     player.HandleReceive(packet.data, packet.reliable);
                 }
-                else
+                else if (packet.joinPacket)
                 {
-                    ServerLog.Error(
-                        $"Received a join packet: {packet.joinPacket} for player: {player} (player should only be null when joinPacket is true)");
+                    ServerLog.Error($"Received a join packet for a connected player: {player}");
                 }
+                // The rest is from a client of an earlier session, which will time out
             }
         }
 
