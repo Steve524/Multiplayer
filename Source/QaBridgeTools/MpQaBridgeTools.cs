@@ -140,14 +140,15 @@ public sealed class MpQaBridgeTools
     {
         var at = Vector2.zero;
         var parsed = new List<(Action run, int waitMs)>();
-        foreach (var step in steps.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(s => s.Split(' ')))
+        foreach (var text in (steps ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var step = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             switch (step)
             {
-                case ["wait", var ms]:
-                    parsed.Add((null, Math.Clamp(int.Parse(ms), 0, 5000)));
+                case ["wait", var ms] when int.TryParse(ms, out var waitMs):
+                    parsed.Add((null, Math.Clamp(waitMs, 0, 5000)));
                     break;
-                case ["move", var x, var y]:
-                    var (left, top) = (int.Parse(x), int.Parse(y));
+                case ["move", var x, var y] when int.TryParse(x, out var left) && int.TryParse(y, out var top):
                     // The game counts Y from the bottom
                     parsed.Add((() => InputSystem.QueueMouseMove(at = new Vector2(left, Screen.height - 1 - top)), 0));
                     break;
@@ -157,24 +158,32 @@ public sealed class MpQaBridgeTools
                     parsed.Add((() => InputSystem.QueueMouseButton(button, pressed, at), 0));
                     break;
                 default:
-                    return new { ok = false, code = "unknown_step", message = $"Unknown step '{string.Join(" ", step)}'." };
+                    return new { ok = false, code = "invalid_step", message = $"Invalid step '{text}'. Nothing was sent." };
             }
+        }
+
+        // A button left down would swallow every later press
+        parsed.Add((() => InputSystem.QueueMouseButton(0, false, at), 0));
+        parsed.Add((() => InputSystem.QueueMouseButton(1, false, at), 0));
 
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await ctx.MainThread.InvokeAsync<object>(() =>
         {
+            at = Input.mousePosition;
             var hand = new GameObject("MpQaMouse").AddComponent<MouseHand>();
+            UnityEngine.Object.DontDestroyOnLoad(hand.gameObject); // A click can load a game
             hand.StartCoroutine(hand.Play(parsed, done));
             return null;
         });
         await done.Task;
-        return new { ok = true, code = "sent", message = $"Sent {parsed.Count} steps." };
+        return new { ok = true, code = "sent", message = "Sent all steps." };
     }
 
     private sealed class MouseHand : MonoBehaviour
     {
         public IEnumerator Play(List<(Action run, int waitMs)> steps, TaskCompletionSource done)
         {
+            Exception error = null;
             foreach (var (run, waitMs) in steps)
             {
                 if (run == null)
@@ -185,11 +194,14 @@ public sealed class MpQaBridgeTools
 
                 // The game reads the mouse right after this point, and forgets a press when the frame ends
                 yield return new WaitForEndOfFrame();
-                run();
+                try { run(); }
+                catch (Exception e) { error ??= e; } // Carry on, so the buttons are released
             }
 
+            yield return new WaitForEndOfFrame(); // The game has handled the last step by now
             Destroy(gameObject);
-            done.SetResult();
+            if (error == null) done.SetResult();
+            else done.SetException(error);
         }
     }
 
