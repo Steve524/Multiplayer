@@ -18,10 +18,11 @@ public class PatchesMatchTheGame
     // Patches stay applied, as in the game. Undoing each one would triple the time.
     private static readonly Harmony Harmony = new("mp.tests");
 
-    private const string LaxCalls = "leaves a callvirt to a static method, which only the game's own runtime accepts";
+    private static readonly (string Reason, Type Error) LaxCalls =
+        ("leaves a callvirt to a static method, which only the game's own runtime accepts", typeof(MissingMethodException));
 
     // These can't be judged without the game. Its log must stay free of "FAIL:" for them.
-    private static readonly Dictionary<string, string> NeedsTheGame = new()
+    private static readonly Dictionary<string, (string Reason, Type Error)> NeedsTheGame = new()
     {
         ["AsyncTime.ReceiveLetterPause"] = LaxCalls,
         ["Patches.AnyPawnBlockingMapRemovalPatch"] = LaxCalls,
@@ -30,7 +31,7 @@ public class PatchesMatchTheGame
         ["Patches.ValidatePawnPatch"] = LaxCalls,
         ["SyncMethods+ITab_ContentsBooks_DoRow_Patch"] = LaxCalls,
         ["Patches.DraftedMove_GotoFeedbackPatch"] = LaxCalls,
-        ["Util.HugsLib_OverrideConfigsPatch"] = "reads the game's config folder"
+        ["Util.HugsLib_OverrideConfigsPatch"] = ("reads the game's config folder", typeof(ArgumentNullException))
     };
 
     private static string ShortName(Type type) => type.FullName!.Replace("Multiplayer.Client.", "");
@@ -48,9 +49,9 @@ public class PatchesMatchTheGame
         {
             Harmony.CreateClassProcessor(type).Patch();
         }
-        catch (Exception) when (NeedsTheGame.TryGetValue(ShortName(type), out var reason))
+        catch (Exception e) when (NeedsTheGame.TryGetValue(ShortName(type), out var expected) && e.GetBaseException().GetType() == expected.Error)
         {
-            Assert.Ignore(reason);
+            Assert.Ignore(expected.Reason);
         }
 
         Assert.That(NeedsTheGame.Keys, Does.Not.Contain(ShortName(type)), "applies fine now, so remove it from the list");

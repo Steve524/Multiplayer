@@ -224,8 +224,17 @@ namespace Multiplayer.Client
             Rand.PushState();
             Rand.StateCompressed = randState;
 
-            // Reset the effects of SkyManager.SkyManagerUpdate
-            map.skyManager.curSkyGlowInt = map.skyManager.CurrentSkyTarget().glow;
+            try
+            {
+                // Reset the effects of SkyManager.SkyManagerUpdate
+                map.skyManager.curSkyGlowInt = map.skyManager.CurrentSkyTarget().glow;
+            }
+            catch
+            {
+                // Callers only leave a context they entered
+                PostContext();
+                throw;
+            }
         }
 
         public void PostContext()

@@ -39,7 +39,7 @@ def check(name: str, project: Path, version: str, flags: list[str], tests: Path 
     if ok and tests:
         ok, output = run(tests)
         counts = dict(re.findall(r"^\s*(failed|succeeded|skipped): (\d+)", output, re.M))
-        ok = ok and int(counts.get("succeeded", 0)) > 0
+        ok = ok and int(counts.get("succeeded", 0)) > 0 and counts.get("failed") == "0"
         summary = ", ".join(f"{count} {result}" for result, count in counts.items()) or "TESTS DID NOT RUN"
     line = f"{'ok  ' if ok else 'FAIL'} {name}: {summary} ({time.perf_counter() - start:.1f} s)"
     return ok, line if ok else f"{line}\n{output.strip()}"

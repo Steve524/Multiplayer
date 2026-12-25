@@ -54,8 +54,14 @@ internal sealed class HeadlessGame : IDisposable
         }
     }
 
+    /// While set, entering a map's context fails halfway, as when a mod's weather code throws.
+    public static bool SkyThrows;
+
     public void Dispose()
     {
+        SkyThrows = false;
+        AsyncTimeComp.tickingMap = null;
+        Multiplayer.Client.AsyncTime.AsyncWorldTimeComp.tickingWorld = false;
         MP.game = null;
         Current.gameInt = null;
         MpTimeSpeed.ClearContext();
@@ -70,7 +76,8 @@ internal sealed class HeadlessGame : IDisposable
         stubbed = true;
 
         var skip = new HarmonyMethod(typeof(HeadlessGame), nameof(Skip));
-        Stubs.Patch(AccessTools.Method(typeof(SkyManager), nameof(SkyManager.CurrentSkyTarget)), prefix: skip);
+        Stubs.Patch(AccessTools.Method(typeof(SkyManager), nameof(SkyManager.CurrentSkyTarget)),
+            prefix: new HarmonyMethod(typeof(HeadlessGame), nameof(Sky)));
         Stubs.Patch(AccessTools.Method(typeof(SimulationCaches), nameof(SimulationCaches.InvalidateFrameKeyed)), prefix: skip);
         Stubs.Patch(AccessTools.Method(typeof(Multiplayer.Client.Factions.FactionExtensions), "PushFaction",
             [typeof(Map), typeof(Faction), typeof(bool)]), prefix: skip);
@@ -79,4 +86,5 @@ internal sealed class HeadlessGame : IDisposable
     }
 
     private static bool Skip() => false;
+    private static bool Sky() => SkyThrows ? throw new InvalidTimeZoneException() : false;
 }

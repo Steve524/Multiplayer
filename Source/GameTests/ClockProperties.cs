@@ -51,6 +51,62 @@ public class ClockProperties
         }, iter: 500, threads: 1);
     }
 
+    // A context that couldn't be entered must leave nothing behind: nobody will leave it.
+    [Test]
+    public void AContextThatFailsToOpenChangesNothing()
+    {
+        Gen.Select(Gen.Int[0, 1_000_000], Gen.Int[0, 1_000_000], Gen.Int[0, 3]).Sample((world, mapTicks, depth) =>
+        {
+            using var game = new HeadlessGame();
+            game.Clock.ticksGameInt = world;
+            var time = MP.game.asyncTimeComps[0];
+            time.mapTicks = mapTicks;
+
+            for (int i = 0; i < depth; i++) time.PreContext();
+            int randDepth = Rand.stateStack.Count;
+
+            HeadlessGame.SkyThrows = true;
+            Assert.That(time.PreContext, Throws.InstanceOf<InvalidTimeZoneException>());
+            HeadlessGame.SkyThrows = false;
+
+            Assert.That(Rand.stateStack.Count, Is.EqualTo(randDepth));
+            Assert.That(game.Clock.ticksGameInt, Is.EqualTo(depth == 0 ? world : mapTicks));
+            for (int i = 0; i < depth; i++) time.PostContext();
+            Assert.That(game.Clock.ticksGameInt, Is.EqualTo(world));
+        }, iter: 200, threads: 1);
+    }
+
+    // While the world ticks, an incident on one map can start another on any map. Each must return to the one before.
+    [Test]
+    public void NestedIncidentsReturnToTheOuterMap()
+    {
+        Gen.Select(Visits, Gen.Int[0, 1_000_000]).Sample((visit, world) =>
+        {
+            using var game = new HeadlessGame(maps: 2);
+            game.Clock.ticksGameInt = world;
+            AsyncWorldTimeComp.tickingWorld = true;
+
+            Run(visit);
+            Assert.That(AsyncTimeComp.tickingMap, Is.Null);
+            Assert.That(game.Clock.ticksGameInt, Is.EqualTo(world));
+
+            void Run(Visit v)
+            {
+                var outer = AsyncTimeComp.tickingMap;
+                (Map, Map)? state = null;
+                MapContextIncidentExecute.Prefix(new IncidentParms { target = game.Maps[v.Map] }, ref state);
+                foreach (var nested in v.Nested)
+                {
+                    Assert.That(AsyncTimeComp.tickingMap, Is.SameAs(game.Maps[v.Map]));
+                    Run(nested);
+                }
+                Assert.That(AsyncTimeComp.tickingMap, Is.SameAs(game.Maps[v.Map]));
+                MapContextIncidentExecute.Finalizer(state);
+                Assert.That(AsyncTimeComp.tickingMap, Is.SameAs(outer));
+            }
+        }, iter: 300, threads: 1);
+    }
+
     // a54adf3: vanilla only knows speeds up to Ultrafast, so Hyperspeed must survive being stored on a TickManager.
     [Test]
     public void EverySpeedSurvivesTheTickManagerAndVotes()

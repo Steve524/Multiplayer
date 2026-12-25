@@ -85,8 +85,8 @@ static class MapContextIncidentParms
 
         if (AsyncWorldTimeComp.tickingWorld && target is Map map)
         {
-            AsyncTimeComp.tickingMap = map;
             map.AsyncTime().PreContext();
+            AsyncTimeComp.tickingMap = map;
             __state = map;
         }
     }
@@ -104,22 +104,23 @@ static class MapContextIncidentParms
 [HarmonyPatch(typeof(IncidentWorker), nameof(IncidentWorker.TryExecute))]
 static class MapContextIncidentExecute
 {
-    static void Prefix(IncidentParms parms, ref Map __state)
+    static void Prefix(IncidentParms parms, ref (Map map, Map outer)? __state)
     {
         if (AsyncWorldTimeComp.tickingWorld && parms.target is Map map)
         {
-            AsyncTimeComp.tickingMap = map;
             map.AsyncTime().PreContext();
-            __state = map;
+            // An incident can start another one, so remember the map to go back to
+            __state = (map, AsyncTimeComp.tickingMap);
+            AsyncTimeComp.tickingMap = map;
         }
     }
 
-    static void Finalizer(Map __state)
+    static void Finalizer((Map map, Map outer)? __state)
     {
-        if (__state != null)
+        if (__state is var (map, outer))
         {
-            __state.AsyncTime().PostContext();
-            AsyncTimeComp.tickingMap = null;
+            map.AsyncTime().PostContext();
+            AsyncTimeComp.tickingMap = outer;
         }
     }
 }
