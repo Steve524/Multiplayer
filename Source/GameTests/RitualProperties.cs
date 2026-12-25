@@ -23,6 +23,11 @@ public class RitualProperties
     public void APsychicRitualRoleGoesToTheSameColonistForEveryPlayer() =>
         SameForEveryPlayer<PawnPsychicRitualRoleSelectionWidget, PsychicRitualRoleDef>(HeadlessGame.Blank<PsychicRitualRoleDef>);
 
+    // Another mod's ritual shares the compiled code too, but nothing registers it here.
+    [Test]
+    public void AModdedRitualStillAssignsItsOwnRoles() =>
+        SameForEveryPlayer<ModdedWidget, ModdedRole>(() => new ModdedRole());
+
     private static void SameForEveryPlayer<TWidget, TRole>(Func<TRole> newRole)
         where TWidget : PawnRoleSelectionWidgetBase<TRole>
         where TRole : class, ILordJobRole
@@ -62,6 +67,18 @@ public class RitualProperties
     private static List<IGrouping<string, TRole>> Groups<TRole>(int[] sizes, Func<TRole> newRole) =>
         sizes.SelectMany((size, i) => Enumerable.Range(0, size).Select(_ => (Key: $"group{i}", Role: newRole())))
             .GroupBy(r => r.Key, r => r.Role).ToList();
+
+    public class ModdedRole : ILordJobRole
+    {
+        public int MaxCount => 1;
+        public int MinCount => 0;
+        public TaggedString Label => "role";
+        public TaggedString LabelCap => "Role";
+        public TaggedString CategoryLabel => "role";
+        public TaggedString CategoryLabelCap => "Role";
+    }
+
+    public class ModdedWidget() : PawnRoleSelectionWidgetBase<ModdedRole>(null, null);
 
     /// Accepts everyone for every role and remembers who asked.
     public class Assignments : DispatchProxy
