@@ -10,8 +10,8 @@ public record struct ClientTracesPacket : IPacket
     public void Bind(PacketBuffer buf)
     {
         buf.Bind(ref playerId);
-        buf.BindBytes(ref rawTraces);
-        buf.BindBytes(ref rawJittedMethods);
+        buf.BindBytes(ref rawTraces, maxLength: -1);
+        buf.BindBytes(ref rawJittedMethods, maxLength: -1);
     }
 }
 
@@ -55,8 +55,8 @@ public record struct ServerTracesPacket : IPacket
         }
         else
         {
-            buf.BindBytes(ref rawTraces);
-            buf.BindBytes(ref rawJittedMethods);
+            buf.BindBytes(ref rawTraces, maxLength: -1);
+            buf.BindBytes(ref rawJittedMethods, maxLength: -1);
         }
     }
 }

@@ -179,6 +179,7 @@ public sealed class PacketReader(ByteReader reader) : PacketBuffer(false)
     public override void BindBytes(ref byte[] obj, int maxLength = DefaultMaxLength)
     {
         int len = reader.ReadInt32();
+        if (len > maxLength && maxLength != -1) throw new ReaderException($"Too many bytes ({len}>{maxLength})");
         obj = reader.ReadRaw(len);
     }
 
@@ -274,6 +275,7 @@ public sealed class PacketWriter(ByteWriter writer) : PacketBuffer(true)
 
     public override void BindBytes(ref byte[] obj, int maxLength = DefaultMaxLength)
     {
+        if (obj.Length > maxLength && maxLength != -1) throw new WriterException($"Too many bytes ({obj.Length}>{maxLength})");
         writer.WriteInt32(obj.Length);
         writer.WriteRaw(obj);
     }
