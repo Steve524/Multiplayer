@@ -15,6 +15,9 @@ namespace GameTests;
 [NonParallelizable]
 public class PatchesMatchTheGame
 {
+    // Patches stay applied, as in the game. Undoing each one would triple the time.
+    private static readonly Harmony Harmony = new("mp.tests");
+
     private const string LaxCalls = "leaves a callvirt to a static method, which only the game's own runtime accepts";
 
     // These can't be judged without the game. Its log must stay free of "FAIL:" for them.
@@ -41,18 +44,13 @@ public class PatchesMatchTheGame
     public void PatchClassAppliesToTheInstalledGame(string typeName)
     {
         var type = typeof(MP).Assembly.GetType(typeName)!;
-        var harmony = new Harmony("mp.tests." + typeName);
         try
         {
-            harmony.CreateClassProcessor(type).Patch();
+            Harmony.CreateClassProcessor(type).Patch();
         }
         catch (Exception) when (NeedsTheGame.TryGetValue(ShortName(type), out var reason))
         {
             Assert.Ignore(reason);
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
         }
 
         Assert.That(NeedsTheGame.Keys, Does.Not.Contain(ShortName(type)), "applies fine now, so remove it from the list");

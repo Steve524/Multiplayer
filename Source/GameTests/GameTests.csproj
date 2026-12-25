@@ -2,13 +2,16 @@
 
     <!--
       Runs the mod's game-side code against the installed RimWorld 1.7, without starting the game.
-      dotnet test Source/GameTests -p:RimWorldVersion=1.7
+      "python tools/check.py" builds and runs them. Alone: dotnet test Source/GameTests -c Release -p:RimWorldVersion=1.7
     -->
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <LangVersion>12</LangVersion>
         <IsPackable>false</IsPackable>
+        <!-- Lets the built tests run directly, which skips the test host. "dotnet test" still works. -->
+        <OutputType>Exe</OutputType>
+        <EnableNUnitRunner>true</EnableNUnitRunner>
         <!-- Reference assemblies leave out the internals these tests reach. -->
         <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
         <RimWorldDir Condition="'$(RimWorldDir)' == ''">$(RIMWORLD_DIR)</RimWorldDir>

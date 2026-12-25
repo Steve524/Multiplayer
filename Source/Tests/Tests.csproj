@@ -7,6 +7,9 @@
         <LangVersion>12</LangVersion>
 
         <IsPackable>false</IsPackable>
+        <!-- Lets the built tests run directly, which skips the test host. "dotnet test" still works. -->
+        <OutputType>Exe</OutputType>
+        <EnableNUnitRunner>true</EnableNUnitRunner>
     </PropertyGroup>
 
     <ItemGroup>
